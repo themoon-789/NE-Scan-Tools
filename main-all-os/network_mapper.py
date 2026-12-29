@@ -45,7 +45,7 @@ from ne_paths import out_path, find_inputs
 try:
     from ne_version import APP_VERSION
 except Exception:
-    APP_VERSION = "2.6.0"
+    APP_VERSION = "2.7.0-beta.2026123001"
 
 try:
     import network_scanner as ns
