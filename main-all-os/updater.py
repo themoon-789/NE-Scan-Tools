@@ -27,6 +27,7 @@ import urllib.request
 import mac_ip_db
 
 ALLOWED_OWNER = "themoon-789"
+TRUSTED_RELEASE_AUTHORS = (ALLOWED_OWNER, "github-actions[bot]")
 DEFAULT_REPO = f"{ALLOWED_OWNER}/NE-Scan-Tools"
 DEFAULT_BRANCH = "main"
 
@@ -166,7 +167,8 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
         rel = _fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", timeout=timeout)
         if isinstance(rel, dict):
             rel_author = (rel.get("author") or {}).get("login")
-            if rel_author and rel_author.lower() != ALLOWED_OWNER.lower():
+            trusted_authors = {a.lower() for a in TRUSTED_RELEASE_AUTHORS}
+            if rel_author and rel_author.lower() not in trusted_authors:
                 return {
                     "ok": False,
                     "repo": repo,
@@ -182,7 +184,7 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
                     "notes": "",
                     "is_git_repo": local["is_git_repo"],
                     "dirty": local["dirty"],
-                    "error": f"Untrusted release author '{rel_author}': only {ALLOWED_OWNER} is allowed",
+                    "error": f"Untrusted release author '{rel_author}': only {ALLOWED_OWNER} (or {ALLOWED_OWNER}'s GitHub Actions) is allowed",
                 }
             author = rel_author
             latest_ver = (rel.get("tag_name") or "").strip() or None

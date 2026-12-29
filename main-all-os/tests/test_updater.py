@@ -89,6 +89,18 @@ class TestUpdater(unittest.TestCase):
             self.assertTrue(res["update_available"])
             self.assertEqual(res["remote_commit"], "bbb2222")
 
+        # Newer release available (GitHub Actions bot on owner-locked repo)
+        with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater._fetch_json", side_effect=[
+                 {"tag_name": "v9.9.9", "html_url": "https://example/rel", "body": "ci notes", "author": {"login": "github-actions[bot]"}},
+                 {"sha": "ccc3333999999"},
+             ]):
+            res = updater.check_github_update()
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["author"], "github-actions[bot]")
+            self.assertTrue(res["update_available"])
+            self.assertEqual(res["remote_commit"], "ccc3333")
+
         # Release fails -> fallback to tag; up to date
         with mock.patch("updater.get_local_git_info", return_value=local_ok), \
              mock.patch("updater._fetch_json", side_effect=[
