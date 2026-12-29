@@ -20,7 +20,7 @@ flowchart LR
 - **ล็อกสิทธิ์ผู้ปล่อยอัปเดต (Owner-Only Lock)**:
   - GitHub Repository มี **`themoon-789`** เป็น Admin และเจ้าของเพียงคนเดียว (ไม่มี collaborator คนอื่น)
   - GitHub **Rulesets** ป้องกันการลบ/force-push branch `main` และป้องกันการลบ/แก้ทับ tag `v*`
-  - `updater.py` ตรวจยืนยัน **`ALLOWED_OWNER = "themoon-789"`** 3 ชั้น: **repo owner**, **GitHub Release `author.login`**, และ **`origin` remote URL** (หากไม่ตรงจะปฏิเสธอัปเดตทันที)
+  - `updater.py` ตรวจยืนยัน **`ALLOWED_OWNER = "themoon-789"`** 3 ชั้น: **repo owner**, **GitHub Release `author.login`** (อนุญาตเฉพาะ `themoon-789` หรือ `github-actions[bot]` จาก tag-release workflow ของ `themoon-789` ที่ถูก Ruleset ป้องกันไว้), และ **`origin` remote URL** (หากไม่ตรงจะปฏิเสธอัปเดตทันที)
 - **เวอร์ชันแอปและฐานข้อมูล**: เก็บไว้ที่จุดเดียวคือ `main-all-os/mac_ip_db.py` (`APP_VERSION` และ `DB_UPDATED`) — ทุกสคริปต์, Desktop Web UI และ `NE_Scan.app` ดึงค่านี้ไปแสดงอัตโนมัติ
 - **ความปลอดภัย**: ตัวอัปเดตใช้ `git pull --ff-only` เท่านั้น และจะปฏิเสธการอัปเดตถ้ามีไฟล์ที่แก้ไขค้างอยู่ (`dirty tree`) เพื่อไม่ให้เขียนทับงานของผู้ใช้
 - **ไฟล์ส่วนตัวไม่หาย**: `credential.json`, `*.pem`, `data/`, `output/`, `oui_cache.json` และ `monitor_baseline.json` ถูก `.gitignore` กันไว้ทั้งหมด
