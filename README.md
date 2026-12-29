@@ -1,4 +1,4 @@
-# NE_Scan — All-OS Network Security Toolkit (v2.6.0)
+# NE_Scan — All-OS Network Security Toolkit (v2.7.0-beta.2026123001)
 
 [![CI](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml/badge.svg)](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
