@@ -26,7 +26,7 @@ from ne_paths import DATA_DIR
 
 # ─── App & Database Metadata ────────────────────────────────────────
 APP_NAME = "NE_Scan"
-APP_VERSION = "2.5.1"
+APP_VERSION = "2.6.0"
 DB_UPDATED = "2026-12"
 IEEE_OUI_CSV_URL = "https://standards-oui.ieee.org/oui/oui.csv"
 OUI_CACHE_PATH = os.path.join(DATA_DIR, "oui_cache.json")

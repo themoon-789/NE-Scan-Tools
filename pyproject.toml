@@ -1,0 +1,98 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ne-scan-tools"
+version = "2.6.0"
+description = "All-OS Pure-Python Network Security & Topology Toolkit (macOS / Windows / Linux)"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+authors = [{ name = "themoon-789" }]
+keywords = ["network", "security", "scanner", "topology", "cisco", "oui", "cli"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Environment :: Web Environment",
+    "Intended Audience :: System Administrators",
+    "Intended Audience :: Information Technology",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: System :: Networking :: Monitoring",
+    "Topic :: Security",
+]
+dependencies = []
+
+[project.optional-dependencies]
+cisco = [
+    "paramiko>=3.4.0",
+    "rich>=13.7.0",
+    "pytimedinput>=2.0.0",
+    "questionary>=2.0.1",
+    "ping3>=4.0.4",
+]
+scp = [
+    "paramiko>=2.9.0",
+    "scp>=0.14.0",
+]
+dev = [
+    "ruff>=0.6.0",
+    "bandit>=1.7.9",
+    "mypy>=1.11.0",
+    "build>=1.2.1",
+]
+
+[project.scripts]
+ne-scan = "app_launcher:main"
+ne-scan-cli = "main:main"
+
+[project.urls]
+Homepage = "https://github.com/themoon-789/NE-Scan-Tools"
+Repository = "https://github.com/themoon-789/NE-Scan-Tools"
+Issues = "https://github.com/themoon-789/NE-Scan-Tools/issues"
+Changelog = "https://github.com/themoon-789/NE-Scan-Tools/blob/main/CHANGELOG.md"
+
+[tool.setuptools]
+package-dir = { "" = "main-all-os" }
+py-modules = [
+    "app_launcher",
+    "bcast_simple",
+    "broadcast_monitor",
+    "lookup_tool",
+    "mac_ip_db",
+    "main",
+    "monitor",
+    "ne_paths",
+    "ne_scan_gui",
+    "net_device_audit",
+    "network_mapper",
+    "network_scanner",
+    "port_scanner",
+    "report_generator",
+    "security_monitor",
+    "updater",
+    "vuln_scanner",
+    "windows_audit",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 120
+extend-exclude = ["main-all-os/extras", "mac-os/NE_Scan.app"]
+
+[tool.ruff.lint]
+select = ["E9", "F63", "F7", "F82"]
+
+[tool.bandit]
+exclude_dirs = ["main-all-os/tests", "main-all-os/extras", "mac-os/NE_Scan.app"]
+skips = ["B101", "B104", "B108", "B110", "B310", "B404", "B602", "B603", "B605", "B607"]
+
+[tool.mypy]
+python_version = "3.11"
+ignore_missing_imports = true

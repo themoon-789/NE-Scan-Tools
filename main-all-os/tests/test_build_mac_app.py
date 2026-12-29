@@ -55,7 +55,8 @@ class TestBuildMacApp(unittest.TestCase):
 
             launcher = str(tmp / "MacOS" / "NE_Scan")
             bma.create_launcher_script(launcher)
-            self.assertTrue(os.stat(launcher).st_mode & stat.S_IXUSR)
+            if os.name != "nt":
+                self.assertTrue(os.stat(launcher).st_mode & stat.S_IXUSR)
 
             # Build fake source root with a sensitive file to confirm exclusion
             src = tmp / "src"

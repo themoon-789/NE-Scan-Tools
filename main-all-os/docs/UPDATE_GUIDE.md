@@ -31,7 +31,8 @@ flowchart LR
 
 NE_Scan ใช้รูปแบบ **`vMAJOR.MINOR.PATCH`** โดยเริ่มต้นสายใหม่จาก:
 - **`v2.5.0`** — All-OS Edition baseline (`main-all-os/`, `mac-os/`, `windows/`, Desktop Web UI, Git Updater)
-- **`v2.5.1`** *(ปัจจุบัน)* — ล็อกสิทธิ์อัปเดตเฉพาะ `themoon-789`, เปิด GitHub Rulesets และรวมเลขเวอร์ชันทุกสคริปต์ให้ตรงกันทั้งหมด
+- **`v2.5.1`** — ล็อกสิทธิ์อัปเดตเฉพาะ `themoon-789`, เปิด GitHub Rulesets และรวมเลขเวอร์ชันทุกสคริปต์ให้ตรงกันทั้งหมด
+- **`v2.6.0`** *(ปัจจุบัน)* — Enterprise DevSecOps Foundation (`pyproject.toml`, GitHub Actions CI/Release, Multi-OS Matrix, Ruff, Bandit, Secret Guard, SBOM, SHA-256, `SDLC_ARCHITECTURE.md`)
 
 | หลัก | เมื่อไหร่ควรขยับ | ตัวอย่าง |
 |---|---|---|

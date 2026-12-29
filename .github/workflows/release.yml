@@ -1,0 +1,159 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  id-token: write
+
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: "utf-8"
+
+jobs:
+  verify-release:
+    name: verify-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run unit tests & 100% function coverage gate
+        working-directory: main-all-os
+        run: python tests/verify_coverage.py
+
+  build-dist:
+    name: build-dist (wheel, sdist, SBOM, SHA256)
+    needs: verify-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build Python package (.whl & .tar.gz)
+        run: |
+          python -m pip install --upgrade pip build
+          python -m build --outdir dist/
+
+      - name: Generate CycloneDX SBOM & SHA256SUMS
+        run: |
+          python - <<'PY'
+          import datetime, hashlib, json, os, tomllib
+          meta = tomllib.load(open("pyproject.toml", "rb"))["project"]
+          sbom = {
+              "bomFormat": "CycloneDX",
+              "specVersion": "1.5",
+              "version": 1,
+              "metadata": {
+                  "timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+                  "component": {
+                      "type": "application",
+                      "name": meta["name"],
+                      "version": meta["version"],
+                      "licenses": [{"license": {"id": meta["license"]["text"]}}],
+                  },
+              },
+              "components": [],
+          }
+          with open("dist/sbom.cdx.json", "w", encoding="utf-8") as f:
+              json.dump(sbom, f, indent=2)
+          lines = []
+          for fname in sorted(os.listdir("dist")):
+              fpath = os.path.join("dist", fname)
+              if os.path.isfile(fpath) and fname != "SHA256SUMS.txt":
+                  digest = hashlib.sha256(open(fpath, "rb").read()).hexdigest()
+                  lines.append(f"{digest}  {fname}")
+          with open("dist/SHA256SUMS.txt", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          print("\n".join(lines))
+          PY
+
+      - name: Upload dist artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-dist
+          path: dist/*
+
+  build-macos-dmg:
+    name: build-macos-dmg
+    needs: verify-release
+    runs-on: macos-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build macOS NE_Scan.app & .dmg
+        run: |
+          python3 mac-os/build_mac_app.py --dmg
+          ls -lh mac-os/NE_Scan_v*.dmg
+
+      - name: Upload macOS DMG artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macos-dmg
+          path: mac-os/NE_Scan_v*.dmg
+
+  publish-release:
+    name: publish-github-release
+    needs: [build-dist, build-macos-dmg]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    steps:
+      - name: Download Python dist artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: artifacts
+
+      - name: Download macOS DMG artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: macos-dmg
+          path: artifacts
+
+      - name: Append DMG checksum & upload to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd artifacts
+          sha256sum NE_Scan_v*.dmg >> SHA256SUMS.txt || true
+          if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "NE_Scan $TAG" --generate-notes
+          fi
+          gh release upload "$TAG" * --repo "${{ github.repository }}" --clobber
+
+  publish-pypi:
+    name: publish-pypi (Trusted Publishing OIDC)
+    needs: build-dist
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true'
+    environment: pypi
+    steps:
+      - name: Download Python dist artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: python-dist
+          path: dist
+
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
