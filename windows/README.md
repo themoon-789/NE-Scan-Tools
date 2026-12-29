@@ -1,29 +1,50 @@
 # 🪟 NE_Scan สำหรับ Windows 10 / 11 (v2.6.0)
 
-โฟลเดอร์นี้รวมตัวเปิดและติดตั้ง shortcut สำหรับ Windows โดยแชร์โค้ดหลักจาก **`..\main-all-os\`**
+โฟลเดอร์นี้รวมตัวเปิดและติดตั้ง shortcut สำหรับ Windows โดยแชร์โค้ดหลักจาก **`..\main-all-os\`** (สคริปต์สร้าง `.exe` อยู่ที่ `..\packaging\windows\build_win_exe.py`)
 
 ## ความต้องการ
-- Windows 10 หรือ Windows 11
-- Python 3.8+ (ติดตั้งจาก python.org หรือ Microsoft Store โดยติ๊ก *Add python.exe to PATH*) — **ไม่ต้องติดตั้ง pip package เพิ่ม** สำหรับฟีเจอร์หลัก
+- **กรณีใช้ไฟล์ `.exe` สำเร็จรูป**: ไม่ต้องติดตั้ง Python เพิ่ม ใช้งานบน Windows 10 / 11 (64-bit) ได้ทันที
+- **กรณีรันจากซอร์สโค้ด**: Windows 10/11 + Python 3.11+ (ติ๊ก *Add python.exe to PATH*) — ไม่ต้องติดตั้ง pip package เพิ่มสำหรับฟีเจอร์หลัก
 
-## วิธีใช้งาน
+## วิธีติดตั้งและใช้งาน
 
-### 1. เปิดใช้งานทันที
+### 1. ติดตั้งจากไฟล์ Release `.exe` (ง่ายที่สุด)
+1. ดาวน์โหลด `NE_Scan_v<ver>.exe` จากหน้า [GitHub Releases](https://github.com/themoon-789/NE-Scan-Tools/releases) และตรวจค่า SHA-256 เทียบกับ `SHA256SUMS.txt`
+2. ดับเบิลคลิก `NE_Scan_v<ver>.exe` เพื่อเปิด **Desktop Web UI** (หรือรัน `NE_Scan_v<ver>.exe --cli` / `--version` ใน PowerShell)
+3. เนื่องจากไฟล์ยังไม่ได้ลงนาม Authenticode (SmartScreen) หากพบ *"Windows protected your PC"* ให้คลิก **More info** → **Run anyway**
+
+> สำหรับผู้พัฒนาที่ต้องการสร้าง `.exe` เอง:
+> ```powershell
+> pip install pyinstaller
+> python packaging\windows\build_win_exe.py
+> ```
+
+### 2. เปิดใช้งานจากซอร์สโค้ดทันที
 - **`launch_windows.bat`** — ดับเบิลคลิกเพื่อเลือกโหมด `[1] Desktop Web UI` หรือ `[2] Terminal Interactive CLI`
 - **`launch_gui_windows.vbs`** — ดับเบิลคลิกเพื่อเปิด **Desktop Web UI** โดยไม่แสดงหน้าต่างดำ CMD
 
-### 2. สร้าง Shortcut ที่ Desktop และ Start Menu
+### 3. สร้าง Shortcut ที่ Desktop และ Start Menu
 เปิด PowerShell ในโฟลเดอร์ `windows\` แล้วรัน:
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\install_windows.ps1
 ```
 จะได้ Shortcut **`NE_Scan`** (Web UI) และ **`NE_Scan CLI`** ทั้งบน Desktop และ Start Menu
 
-### 3. อัปเดตแอปผ่าน Git / GitHub
-ดับเบิลคลิก **`update_windows.bat`** เพื่อดึงเวอร์ชันล่าสุดจาก GitHub (`git pull --ff-only`) ดูรายละเอียดเพิ่มที่ [..\main-all-os\docs\UPDATE_GUIDE.md](..\main-all-os\docs\UPDATE_GUIDE.md)
+### 4. อัปเดตแอปและเลือกช่อง Stable / Beta
+- **`stable` (ค่าเริ่มต้น)**: รับเฉพาะ Release ตัวจริง ข้ามเวอร์ชัน `-beta.` ทั้งหมด
+- **`beta` (opt-in)**: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมป้าย **BETA** ใน Web UI, CLI, `--status` และข้อมูลไฟล์ `.exe`
+- ดับเบิลคลิก **`update_windows.bat`** เพื่ออัปเดตผ่าน Git หรือสลับช่องอัปเดตด้วยคำสั่ง:
+  ```powershell
+  python ..\main-all-os\updater.py --channel beta --check
+  python ..\main-all-os\updater.py --channel stable --status
+  ```
+  หรือสลับในหน้า Dashboard ของ Desktop Web UI (ต้องกดยืนยันก่อนเปลี่ยนเป็น Beta) ดูเพิ่มที่ [..\main-all-os\docs\UPDATE_GUIDE.md](..\main-all-os\docs\UPDATE_GUIDE.md)
+
+> **สำหรับผู้พัฒนา**: ห้ามแก้เลขเวอร์ชันด้วยมือ — ใช้ `python scripts\bump_version.py <version>` จาก root ของ repository
 
 ## ที่เก็บไฟล์ผลลัพธ์
-ผลลัพธ์ทั้งหมด (CSV, JSON, HTML Map, Report) จะถูกบันทึกไว้ที่ **`..\main-all-os\output\`**
+- กรณีรันจากซอร์สโค้ด: ผลลัพธ์บันทึกที่ **`..\main-all-os\output\`**
+- กรณีรันจาก `.exe`: ผลลัพธ์บันทึกในโฟลเดอร์ `output\` ข้างไฟล์ `.exe` (หรือ `Documents\NE_Scan\output\` หากโฟลเดอร์นั้นเขียนไม่ได้)
 
 ## หมายเหตุสิทธิ์และเครื่องมือเสริมบน Windows
 - **Windows Security Audit / Security Monitor / ARP**: แนะนำคลิกขวา *Run as administrator*

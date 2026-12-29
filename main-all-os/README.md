@@ -2,24 +2,35 @@
 
 > ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรในการตรวจสอบเท่านั้น
 
-ชุดเครื่องมือ **All-OS (macOS `.app` · Windows · Linux)** ภาษา **Python (Pure Python, Zero External Dependencies)** ที่มาพร้อมทั้ง **Desktop Web UI แบบ Offline (`ne_scan_gui.py`)** และ **Interactive CLI (`main.py`)** ครบทุกฟังก์ชัน: Host Discovery, Port Scan, Vulnerability Assessment, Broadcast Storm Monitor, Network Topology Map, IP/MAC/Subnet Lookup และชุดเครื่องมือเสริม Cisco IOS + SCP/SFTP Server
+ชุดเครื่องมือ **All-OS (macOS `.app`/`.dmg` · Windows `.exe`/`.bat` · Linux)** ภาษา **Python (Pure Python, Zero External Dependencies)** ที่มาพร้อมทั้ง **Desktop Web UI แบบ Offline (`ne_scan_gui.py`)** และ **Interactive CLI (`main.py`)** ครบทุกฟังก์ชัน: Host Discovery, Port Scan, Vulnerability Assessment, Broadcast Storm Monitor, Network Topology Map, IP/MAC/Subnet Lookup และชุดเครื่องมือเสริม Cisco IOS + SCP/SFTP Server
 
 📘 **คู่มือการใช้งานฉบับเต็ม:** [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — ผลลัพธ์ทั้งหมดถูกบันทึกที่ `output/`, ไฟล์ input วางที่ `data/`
+🔄 **การอัปเดต & Channel (Stable/Beta):** [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)
 🚀 **แผนพัฒนาเวอร์ชันถัดไป (v3.0):** [docs/ROADMAP_v3.md](docs/ROADMAP_v3.md)
 
 ---
 
-### 🖥️ การเปิดใช้งานเป็นโปรแกรม (All-OS Edition — `main all os`)
+### 🖥️ การติดตั้งและเปิดใช้งาน (All-OS Edition)
 
-| ระบบปฏิบัติการ | วิธีเปิดใช้งาน |
+| ระบบปฏิบัติการ | วิธีติดตั้ง / เปิดใช้งาน |
 |---|---|
-| **macOS (GUI App)** | ดับเบิลคลิก **`NE_Scan.app`** ในโฟลเดอร์นี้ หรือรัน `./install_mac.sh` เพื่อติดตั้งลง `/Applications/NE_Scan.app` |
-| **macOS (Terminal CLI)** | ดับเบิลคลิก **`NE_Scan_Terminal.command`** หรือรัน `python3 app_launcher.py --cli` |
-| **Windows 10/11** | ดับเบิลคลิก **`launchers/launch_windows.bat`** (เลือก GUI/CLI) หรือ **`launchers/launch_gui_windows.vbs`** (เปิด GUI แบบไร้หน้าต่าง CMD) |
+| **macOS (`.dmg` Release)** | เปิด `NE_Scan_v<ver>.dmg` แล้วลาก `NE_Scan.app` (หรือ `NE_Scan BETA.app`) ลง `/Applications` |
+| **macOS (จากซอร์ส)** | รัน `python3 ../packaging/macos/build_mac_app.py` (หรือ `--dmg`) → ดับเบิลคลิก `../mac-os/NE_Scan.app` หรือ `./../mac-os/install_mac.sh` |
+| **macOS (Terminal CLI)** | ดับเบิลคลิก **`../mac-os/NE_Scan_Terminal.command`** หรือรัน `python3 app_launcher.py --cli` |
+| **Windows 10/11 (`.exe` Release)** | ดาวน์โหลด `NE_Scan_v<ver>.exe` จาก GitHub Releases แล้วเปิดใช้งานได้ทันที (รองรับ `--cli` / `--version`) |
+| **Windows 10/11 (จากซอร์ส)** | ดับเบิลคลิก **`../windows/launch_windows.bat`** หรือ **`../windows/launch_gui_windows.vbs`** |
 | **Linux** | รัน `./launchers/launch_linux.sh` หรือ `./launchers/install_linux.sh` เพื่อสร้างเมนูแอป |
-| **สร้าง `.app` / `.dmg` ใหม่** | `python3 build_mac_app.py` หรือ `python3 build_mac_app.py --dmg` |
 
 > หากติดตั้ง `NE_Scan.app` ไว้ใน `/Applications` ผลลัพธ์ทั้งหมดจะถูกบันทึกอัตโนมัติที่ `~/Documents/NE_Scan/output/` (กำหนดผ่าน `NE_SCAN_HOME`)
+
+> ⚠️ **Unsigned Binary Notice (`.dmg` / `.exe`)**: ตรวจค่า SHA-256 กับ `SHA256SUMS.txt` ก่อนเปิดเสมอ — บน macOS ใช้ *คลิกขวา → Open* (หรือ `xattr -cr`) และบน Windows คลิก *More info → Run anyway*
+
+### 🔄 ช่องรับอัปเดต (Stable vs Beta) และจัดการเวอร์ชัน
+
+- **`stable`** *(ค่าเริ่มต้น)*: รับเฉพาะ Release ตัวจริง ข้าม tag `-beta.` ทั้งหมด
+- **`beta`** *(opt-in)*: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมแสดงป้าย **BETA** ใน Web UI, เมนู CLI, `--status` และชื่อแอป
+- **สลับช่องอัปเดต**: รัน `python3 updater.py --channel beta --check` (หรือ `--channel stable`) หรือสลับใน Web UI (ต้องกดยืนยันก่อนเข้าสู่ Beta)
+- **สำหรับผู้พัฒนา**: **ห้ามแก้เลขเวอร์ชันด้วยมือ** — ใช้ `python3 ../scripts/bump_version.py <version>` ที่ root เพื่อแก้ทุกไฟล์พร้อมกัน (ดู [ne_version.py](ne_version.py))
 
 ---
 

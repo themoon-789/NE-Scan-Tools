@@ -23,8 +23,9 @@ Usage:
     python3 main.py -m scp-server -- --port 2222  # Launch SCP/SFTP Server
 """
 
-from ne_paths import out_path, find_inputs
-from mac_ip_db import APP_VERSION, DB_UPDATED, classify_ip, get_db_stats, lookup_vendor
+from ne_paths import get_bundle_dir, out_path, find_inputs
+from ne_version import __version__ as APP_VERSION, format_version_banner, is_beta
+from mac_ip_db import DB_UPDATED, classify_ip, get_db_stats, lookup_vendor
 import os
 import sys
 import argparse
@@ -56,7 +57,7 @@ class Colors:
 
 
 # ── ตรวจสอบว่ามี script ครบหรือไม่ ───────────────────────────────
-SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+SCRIPT_DIR = get_bundle_dir()
 REQUIRED_SCRIPTS = {
     "mac_ip_db.py": "Unified MAC/OUI & IP Intelligence Database",
     "lookup_tool.py": "IP / MAC / OUI / Subnet Lookup Tool",
@@ -76,6 +77,8 @@ def clear_screen():
 
 
 def print_banner():
+    ver_line = f"Network Security Toolkit {format_version_banner()} (DB {DB_UPDATED})"
+    ver_pad = " " * max(1, 59 - len(ver_line))
     banner = f"""
 {Colors.CYAN}{Colors.BOLD}
 ╔══════════════════════════════════════════════════════════════════════╗
@@ -87,7 +90,7 @@ def print_banner():
 ║   ██║ ╚████║███████╗    ███████║╚██████╗██║  ██║██║ ╚████║         ║
 ║   ╚═╝  ╚═══╝╚══════╝    ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝         ║
 ║                                                                      ║
-║           {Colors.YELLOW}Network Security Toolkit v{APP_VERSION} (DB {DB_UPDATED}){Colors.CYAN}             ║
+║           {Colors.YELLOW}{ver_line}{Colors.CYAN}{ver_pad}║
 ║           {Colors.DIM}Network · Port · Vulnerability · Audit · Lookup{Colors.RESET}{Colors.CYAN}{Colors.BOLD}       ║
 ║                                                                      ║
 ╚══════════════════════════════════════════════════════════════════════╝
@@ -106,11 +109,14 @@ def check_scripts():
 
 
 def run_script(script_name, args_list=None):
-    """รัน script อื่นใน process แยก"""
+    """รัน script อื่นใน process แยก (รองรับทั้ง Python ปกติและ PyInstaller .exe)"""
     if args_list is None:
         args_list = []
-    script_path = os.path.join(SCRIPT_DIR, script_name)
-    cmd = [sys.executable, script_path] + args_list
+    if getattr(sys, "frozen", False):
+        cmd = [sys.executable, "--run-module", script_name] + args_list
+    else:
+        script_path = os.path.join(SCRIPT_DIR, script_name)
+        cmd = [sys.executable, script_path] + args_list
     return subprocess.run(cmd)
 
 
@@ -127,11 +133,15 @@ def run_sudo_script(script_name, args_list=None):
     """รัน script ด้วย sudo บน Unix/Mac หรือรันตรงๆ บน Windows (พร้อมแนะนำ Administrator)"""
     if args_list is None:
         args_list = []
-    script_path = os.path.join(SCRIPT_DIR, script_name)
-    if platform.system().lower() == "windows":
-        cmd = [sys.executable, script_path] + args_list
+    if getattr(sys, "frozen", False):
+        base_cmd = [sys.executable, "--run-module", script_name] + args_list
     else:
-        cmd = ["sudo", sys.executable, script_path] + args_list
+        script_path = os.path.join(SCRIPT_DIR, script_name)
+        base_cmd = [sys.executable, script_path] + args_list
+    if platform.system().lower() == "windows":
+        cmd = base_cmd
+    else:
+        cmd = ["sudo"] + base_cmd
     try:
         subprocess.run(cmd)
     except KeyboardInterrupt:
@@ -166,6 +176,12 @@ def show_main_menu():
     local_ip, default_subnet, ip_scope = get_local_subnet_hint()
     db_stats = get_db_stats()
     oui_total = db_stats["builtin_oui_count"] + db_stats["cached_oui_count"]
+
+    if is_beta():
+        print(
+            f"\n  {Colors.YELLOW}{Colors.BOLD}🚧 [BETA] Pre-release Build v{APP_VERSION} "
+            f"— สำหรับทดสอบก่อนออก Stable{Colors.RESET}"
+        )
 
     print(
         f"\n  {Colors.DIM}📡 Local: {Colors.GREEN}{local_ip}{Colors.RESET}{Colors.DIM} [{ip_scope}]  "
@@ -454,7 +470,7 @@ Modes (-m):
 
     args, extra_args = parser.parse_known_args()
     if args.version:
-        print(f"NE_Scan v{APP_VERSION} (DB: {DB_UPDATED})")
+        print(f"NE_Scan {format_version_banner()} (DB: {DB_UPDATED})")
         return
 
     if extra_args and extra_args[0] == "--":

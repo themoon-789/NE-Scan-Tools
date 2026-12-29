@@ -11,10 +11,18 @@ from tests.helpers import FakeCompletedProcess, FakeSocket, suppress_output, tem
 
 class TestMain(unittest.TestCase):
     def test_clear_screen_and_banner_and_check_scripts(self):
-        with mock.patch("main.os.system") as m_sys, suppress_output():
+        with mock.patch("main.os.system") as m_sys, suppress_output() as (out, _):
             main.clear_screen()
             main.print_banner()
             m_sys.assert_called_once()
+            self.assertIn("Network Security Toolkit", out.getvalue())
+
+        with mock.patch("main.is_beta", return_value=True), \
+             mock.patch("main.format_version_banner", return_value="v2.7.0-beta.2026123001 [BETA]"), \
+             suppress_output() as (out, _):
+            main.print_banner()
+            self.assertIn("[BETA]", out.getvalue())
+
         self.assertEqual(main.check_scripts(), [])
 
         with mock.patch("main.os.path.exists", return_value=False):
@@ -27,6 +35,11 @@ class TestMain(unittest.TestCase):
             self.assertEqual(res.returncode, 0)
             self.assertIn("-t", m_run.call_args[0][0])
 
+        with mock.patch.object(sys, "frozen", True, create=True), \
+             mock.patch("main.subprocess.run", return_value=FakeCompletedProcess(0)) as m_run:
+            main.run_script("port_scanner.py", ["-t", "10.0.0.1"])
+            self.assertEqual(m_run.call_args[0][0][1:3], ["--run-module", "port_scanner.py"])
+
         with mock.patch("main.run_script", return_value=FakeCompletedProcess(2)), suppress_output() as (out, _):
             res = main._run_menu_script("x.py")
             self.assertEqual(res.returncode, 2)
@@ -36,6 +49,12 @@ class TestMain(unittest.TestCase):
              mock.patch("main.subprocess.run") as m_run:
             main.run_sudo_script("bcast_simple.py", ["-i", "en0"])
             self.assertEqual(m_run.call_args[0][0][0], "sudo")
+
+        with mock.patch.object(sys, "frozen", True, create=True), \
+             mock.patch("main.platform.system", return_value="Windows"), \
+             mock.patch("main.subprocess.run") as m_run:
+            main.run_sudo_script("bcast_simple.py", ["-i", "eth0"])
+            self.assertEqual(m_run.call_args[0][0][1:3], ["--run-module", "bcast_simple.py"])
 
         with mock.patch("main.platform.system", return_value="Windows"), \
              mock.patch("main.subprocess.run", side_effect=FileNotFoundError("no exe")), suppress_output() as (out, _):
@@ -49,9 +68,11 @@ class TestMain(unittest.TestCase):
     def test_show_main_menu_and_quick_full_scan(self):
         with mock.patch("main.check_scripts", return_value=["missing.py"]), \
              mock.patch("main.socket.socket", return_value=FakeSocket(sockname=("10.10.10.5", 1234))), \
+             mock.patch("main.is_beta", return_value=True), \
              suppress_output() as (out, _):
             main.show_main_menu()
             txt = out.getvalue()
+            self.assertIn("[BETA]", txt)
             self.assertIn("[C]", txt)
             self.assertIn("[D]", txt)
             self.assertIn("[E]", txt)

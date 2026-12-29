@@ -33,7 +33,9 @@ class TestIntegrationHygiene(unittest.TestCase):
             "network_map_test.mmd",
             "sample_report.html",
             "mac-os/NE_Scan.app/",
+            "mac-os/NE_Scan BETA.app/",
             "NE_Scan_v2.5.0.dmg",
+            "NE_Scan_v2.7.0-beta.2026123001.exe",
         ]
         res = subprocess.run(
             ["git", "check-ignore", "-v", *paths_to_check],
@@ -87,10 +89,12 @@ class BlockThirdParty:
 sys.meta_path.insert(0, BlockThirdParty())
 repo = Path(os.getcwd())
 sys.path.insert(0, str(repo))
-sys.path.insert(0, str(repo.parent / "mac-os"))
+sys.path.insert(0, str(repo.parent / "packaging" / "macos"))
+sys.path.insert(0, str(repo.parent / "packaging" / "windows"))
 
 root_modules = [
-    "ne_paths", "mac_ip_db", "lookup_tool", "updater", "ne_scan_gui", "app_launcher", "build_mac_app",
+    "ne_paths", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_gui", "app_launcher",
+    "build_mac_app", "build_win_exe",
     "main", "network_scanner", "port_scanner", "vuln_scanner",
     "net_device_audit", "windows_audit", "monitor", "report_generator",
     "bcast_simple", "broadcast_monitor", "network_mapper", "security_monitor",
@@ -162,12 +166,13 @@ print("ZERO_DEP_OK")
     def test_pyproject_and_devsecops_files(self):
         import tomllib
         import mac_ip_db
+        import ne_version
 
         root = REPO_ROOT.parent
         pyproject_path = root / "pyproject.toml"
         self.assertTrue(pyproject_path.is_file())
         data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
-        self.assertEqual(data["project"]["version"], mac_ip_db.APP_VERSION)
+        self.assertEqual(data["project"]["version"], ne_version.to_pep440(mac_ip_db.APP_VERSION))
         self.assertEqual(data["project"]["dependencies"], [])
 
         for rel in (
@@ -179,6 +184,9 @@ print("ZERO_DEP_OK")
             ".github/workflows/ci.yml",
             ".github/workflows/release.yml",
             "packaging/homebrew/ne-scan-tools.rb",
+            "packaging/macos/build_mac_app.py",
+            "packaging/windows/build_win_exe.py",
+            "scripts/bump_version.py",
             "main-all-os/docs/SDLC_ARCHITECTURE.md",
         ):
             self.assertTrue((root / rel).is_file(), msg=f"Missing DevSecOps file: {rel}")

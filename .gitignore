@@ -29,7 +29,10 @@ network_map_*.mmd
 
 # ─── App bundles / installers ────────────────────────────────────────
 NE_Scan.app/
+NE_Scan*.app/
 *.dmg
+*.exe
+*.spec
 build/
 dist/
 

@@ -12,7 +12,8 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
-from mac_ip_db import APP_VERSION, OUI_DATABASE, classify_ip, get_db_stats, lookup_vendor as _db_lookup_vendor
+from ne_version import APP_VERSION, format_version_banner
+from mac_ip_db import OUI_DATABASE, classify_ip, get_db_stats, lookup_vendor as _db_lookup_vendor
 import argparse
 import subprocess
 import platform
@@ -65,7 +66,7 @@ def print_banner():
 ║     ██║ ╚████║███████╗    ███████║╚██████╗██║  ██║██║ ╚████║    ║
 ║     ╚═╝  ╚═══╝╚══════╝    ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝    ║
 ║                                                                  ║
-║           {Colors.YELLOW}Network Equipment Scanner v{APP_VERSION}{Colors.CYAN}                        ║
+║           {Colors.YELLOW}{f"Network Equipment Scanner {format_version_banner()}":<48}{Colors.CYAN}       ║
 ║           {Colors.DIM}Scan · Discover · Identify{Colors.RESET}{Colors.CYAN}{Colors.BOLD}                        ║
 ║                                                                  ║
 ╚══════════════════════════════════════════════════════════════════╝

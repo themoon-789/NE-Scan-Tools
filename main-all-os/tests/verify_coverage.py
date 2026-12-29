@@ -63,11 +63,13 @@ def run_coverage_gate(prefix=None, test_pattern="test_*.py", verbosity=1):
         sys.path.insert(0, REPO_ROOT)
 
     py_files = collect_python_files(REPO_ROOT, prefix=prefix)
-    # Include mac-os/build_mac_app.py in repo-wide coverage when unfiltered
+    # Include scripts/ and packaging/ Python tooling in repo-wide coverage when unfiltered
     if not prefix:
-        mac_builder = os.path.abspath(os.path.join(REPO_ROOT, "..", "mac-os", "build_mac_app.py"))
-        if os.path.isfile(mac_builder):
-            py_files.append(mac_builder)
+        project_root = os.path.abspath(os.path.join(REPO_ROOT, ".."))
+        for extra_dir in ("scripts", "packaging"):
+            candidate_dir = os.path.join(project_root, extra_dir)
+            if os.path.isdir(candidate_dir):
+                py_files.extend(collect_python_files(candidate_dir))
     definitions = collect_ast_functions(py_files)
 
     by_file = defaultdict(list)

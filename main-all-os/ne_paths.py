@@ -8,15 +8,28 @@ NE_Scan — Shared path helpers (All-OS & standalone .app aware)
 
 import glob
 import os
+import sys
 
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 
 
+def get_bundle_dir():
+    """คืนค่าโฟลเดอร์โค้ดและทรัพยากร (รองรับ PyInstaller frozen binary ผ่าน sys._MEIPASS)"""
+    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
+        return os.path.abspath(sys._MEIPASS)
+    return SCRIPT_DIR
+
+
 def get_base_dir():
-    """คืนค่าโฟลเดอร์หลักสำหรับเก็บ data/ และ output/ (รองรับ NE_SCAN_HOME)"""
+    """คืนค่าโฟลเดอร์หลักสำหรับเก็บ data/ และ output/ (รองรับ NE_SCAN_HOME และ .exe)"""
     custom = os.environ.get("NE_SCAN_HOME", "").strip()
     if custom:
         return os.path.abspath(custom)
+    if getattr(sys, "frozen", False):
+        exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        if os.access(exe_dir, os.W_OK):
+            return exe_dir
+        return os.path.join(os.path.expanduser("~"), "Documents", "NE_Scan")
     return SCRIPT_DIR
 
 

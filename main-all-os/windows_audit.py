@@ -11,7 +11,7 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
-from mac_ip_db import APP_VERSION
+from ne_version import APP_VERSION, format_version_banner
 import os
 import sys
 import json
@@ -235,7 +235,7 @@ def main():
 {Colors.CYAN}{Colors.BOLD}
 ╔══════════════════════════════════════════════════════════════════╗
 ║                                                                  ║
-║        Windows Security Hardening & Audit Tool v{APP_VERSION}           ║
+║        {f"Windows Security Audit {format_version_banner()}":<55}   ║
 ║        โปรแกรมตรวจสอบการตั้งค่าความปลอดภัยของ Windows            ║
 ║                                                                  ║
 ╚══════════════════════════════════════════════════════════════════╝

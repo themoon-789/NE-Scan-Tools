@@ -6,9 +6,9 @@ NE_Scan — Pure-Python macOS .app Bundle Builder
 พร้อมไอคอน AppIcon.icns และตัวเลือกสร้างไฟล์ .dmg (ไม่ใช้ pyinstaller / third-party)
 
 Usage:
-    python3 build_mac_app.py
-    python3 build_mac_app.py --dmg
-    python3 build_mac_app.py --output /Applications/NE_Scan.app
+    python3 packaging/macos/build_mac_app.py
+    python3 packaging/macos/build_mac_app.py --dmg
+    python3 packaging/macos/build_mac_app.py --output /Applications/NE_Scan.app
 """
 
 import argparse
@@ -24,21 +24,25 @@ import tempfile
 import zlib
 
 THIS_DIR = os.path.dirname(os.path.abspath(__file__))
+REPO_ROOT = os.path.abspath(os.path.join(THIS_DIR, "..", ".."))
 DEFAULT_CORE_DIR = (
     THIS_DIR
     if os.path.isfile(os.path.join(THIS_DIR, "app_launcher.py"))
-    else os.path.abspath(os.path.join(THIS_DIR, "..", "main-all-os"))
+    else os.path.join(REPO_ROOT, "main-all-os")
 )
+DEFAULT_MAC_DIR = os.path.join(REPO_ROOT, "mac-os")
 if DEFAULT_CORE_DIR not in sys.path:
     sys.path.insert(0, DEFAULT_CORE_DIR)
 
-import mac_ip_db
+import mac_ip_db  # noqa: E402
+import ne_version  # noqa: E402
 
 ROOT_PAYLOAD_FILES = [
     "app_launcher.py",
     "ne_scan_gui.py",
     "main.py",
     "ne_paths.py",
+    "ne_version.py",
     "mac_ip_db.py",
     "lookup_tool.py",
     "updater.py",
@@ -170,14 +174,16 @@ def build_icns(png_path, icns_path):
 
 
 def create_info_plist(plist_path, version=None):
-    """สร้างไฟล์ Info.plist สำหรับ macOS .app"""
-    ver = version or mac_ip_db.APP_VERSION
+    """สร้างไฟล์ Info.plist สำหรับ macOS .app (เลขเวอร์ชันล้วนตามสเปก Apple + ป้าย BETA ในชื่อแอป)"""
+    raw_ver = version or ne_version.__version__
+    numeric_ver = ne_version.base_version(raw_ver)
+    app_title = ne_version.display_app_name(raw_ver)
     plist = {
-        "CFBundleName": "NE_Scan",
-        "CFBundleDisplayName": "NE_Scan",
+        "CFBundleName": app_title,
+        "CFBundleDisplayName": app_title,
         "CFBundleIdentifier": "com.nescan.allos",
-        "CFBundleVersion": ver,
-        "CFBundleShortVersionString": ver,
+        "CFBundleVersion": numeric_ver,
+        "CFBundleShortVersionString": numeric_ver,
         "CFBundlePackageType": "APPL",
         "CFBundleExecutable": "NE_Scan",
         "CFBundleIconFile": "AppIcon",
@@ -217,7 +223,7 @@ if [ -z "$PYTHON" ]; then
   exit 1
 fi
 
-if [ "$APP_PARENT" = "/Applications" ] || [ ! -w "$APP_PARENT" ]; then
+if [ "$APP_PARENT" = "/Applications" ] || [ "$APP_PARENT" = "$HOME/Applications" ] || [ ! -w "$APP_PARENT" ]; then
   export NE_SCAN_HOME="$HOME/Documents/NE_Scan"
 elif [ -d "$APP_PARENT/../main-all-os" ]; then
   export NE_SCAN_HOME="$(cd "$APP_PARENT/../main-all-os" && pwd)"
@@ -266,7 +272,7 @@ def copy_app_payload(src_root, dest_dir):
 def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
     """สร้าง macOS NE_Scan.app bundle ครบชุด"""
     src = os.path.abspath(src_root or DEFAULT_CORE_DIR)
-    app_path = os.path.abspath(output_app_path or os.path.join(THIS_DIR, "NE_Scan.app"))
+    app_path = os.path.abspath(output_app_path or os.path.join(DEFAULT_MAC_DIR, "NE_Scan.app"))
     contents = os.path.join(app_path, "Contents")
     macos_dir = os.path.join(contents, "MacOS")
     res_dir = os.path.join(contents, "Resources")
@@ -291,18 +297,20 @@ def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
     return {"app_path": app_path, "icon_built": icon_ok}
 
 
-def build_dmg(app_path, dmg_path):
+def build_dmg(app_path, dmg_path, volname=None, staged_app_name=None):
     """สร้างไฟล์ .dmg ติดตั้งบน macOS ด้วย hdiutil"""
     if not shutil.which("hdiutil"):
         return False
     if os.path.exists(dmg_path):
         os.remove(dmg_path)
+    volume_label = volname or ne_version.display_app_name()
+    bundle_name = staged_app_name or f"{ne_version.display_app_name()}.app"
     with tempfile.TemporaryDirectory() as stage:
-        shutil.copytree(app_path, os.path.join(stage, os.path.basename(app_path)))
+        shutil.copytree(app_path, os.path.join(stage, bundle_name))
         res = subprocess.run(
             [
                 "hdiutil", "create",
-                "-volname", "NE_Scan",
+                "-volname", volume_label,
                 "-srcfolder", stage,
                 "-ov", "-format", "UDZO",
                 dmg_path,
@@ -323,7 +331,8 @@ def main(argv=None):
     print(f"Built macOS app: {info['app_path']} (icon={info['icon_built']})")
 
     if args.dmg:
-        dmg_path = os.path.splitext(info["app_path"])[0] + f"_v{mac_ip_db.APP_VERSION}.dmg"
+        dmg_dir = os.path.dirname(info["app_path"])
+        dmg_path = os.path.join(dmg_dir, f"NE_Scan_v{mac_ip_db.APP_VERSION}.dmg")
         ok = build_dmg(info["app_path"], dmg_path)
         print(f"DMG {'created' if ok else 'failed'}: {dmg_path}")
         if not ok:

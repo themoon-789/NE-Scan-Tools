@@ -3,6 +3,25 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.0-beta.2026123001] — 2026-12-30
+
+### Added
+- **Single-Source Version & Channel Metadata** (`main-all-os/ne_version.py`): centralized `__version__`, `CHANNEL`, `is_beta()`, `base_version()`, `to_pep440()`, `display_app_name()`, and `format_version_banner()` imported across core modules and builders.
+- **Unified Version Bumper & CI Gate** (`scripts/bump_version.py`): updates all version references in one command (PEP 440 for `pyproject.toml`, SemVer for code/docs, skips Homebrew formula on beta) and provides `--check [TAG]` for CI tag verification.
+- **Opt-in Beta Update Channel**:
+  - Added `--channel {stable,beta}` to `main-all-os/updater.py` with per-user config stored outside the git repository (`~/Library/Application Support/NE_Scan/config.json`, `%APPDATA%\NE_Scan\config.json`, or `~/.config/ne_scan/config.json`).
+  - Default `stable` channel skips `-beta.` releases and tags; `beta` channel offers the highest SemVer pre-release or stable release while preserving strict owner and `github-actions[bot]` validation.
+  - Added a Stable/Beta toggle switch in Desktop Web UI (`ne_scan_gui.py` + `POST /api/update/channel`) with explicit confirmation before switching to Beta.
+- **BETA Visibility Badges**: displayed `BETA` across the Desktop Web UI title/header, CLI main menu and banners, `updater.py --status`, macOS `.app`/`.dmg` (`CFBundleName`/`CFBundleDisplayName` = `NE_Scan BETA` with numeric `2.7.0` `CFBundle*Version`), and Windows `.exe` PE metadata (`ProductName` = `NE_Scan BETA`).
+- **Windows Standalone `.exe` Builder & Release Job**:
+  - Added `packaging/windows/build_win_exe.py` (PyInstaller single-file `.exe`, pure-Python `.ico`, `VSVersionInfo`, sensitive-file filtering, and frozen `--run-module` support in `app_launcher.py`, `main.py`, `ne_paths.py`, `ne_scan_gui.py`).
+  - Extended `.github/workflows/release.yml` with `bump_version.py --check`, `build-windows-exe`, automatic `--prerelease --latest=false` for `-beta.` tags, Gatekeeper/SmartScreen unsigned binary release notes, combined `SHA256SUMS.txt`, and stable-only gating for PyPI/Homebrew.
+
+### Changed
+- **Fixed `updater.parse_version()`**: switched to a 5-integer SemVer comparison key so `2.6.0 < 2.7.0-beta.2026123001 < 2.7.0-beta.2026123002 < 2.7.0` sorts properly and malformed inputs return the lowest key without crashing.
+- **Reorganized Build & Packaging Scripts**: moved `mac-os/build_mac_app.py` to `packaging/macos/build_mac_app.py` and updated launchers, workflows, docs, and tests.
+- Updated `README.md`, `main-all-os/README.md`, `mac-os/README.md`, `windows/README.md`, `main-all-os/docs/UPDATE_GUIDE.md`, `main-all-os/docs/USER_GUIDE.md`, and `CONTRIBUTING.md`.
+
 ## [2.6.0] — 2026-12-30
 
 ### Added

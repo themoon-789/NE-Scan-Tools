@@ -22,8 +22,8 @@ import ipaddress
 import re
 import sys
 
+from ne_version import APP_VERSION, format_version_banner
 from mac_ip_db import (
-    APP_VERSION,
     DB_UPDATED,
     OUI_CACHE_PATH,
     analyze_mac,
@@ -167,7 +167,7 @@ def run_update_oui():
 
 def interactive_loop():
     """โหมดค้นหาแบบโต้ตอบ"""
-    print(f"\n{Colors.CYAN}{Colors.BOLD}  🔎 NE_Scan Lookup Tool v{APP_VERSION} (DB {DB_UPDATED}){Colors.RESET}")
+    print(f"\n{Colors.CYAN}{Colors.BOLD}  🔎 NE_Scan Lookup Tool {format_version_banner()} (DB {DB_UPDATED}){Colors.RESET}")
     print(f"  {Colors.DIM}พิมพ์ IP / CIDR / MAC / OUI / ชื่อ Vendor  |  'stats' = สถิติ  |  'update' = อัปเดต OUI  |  'q' = ออก{Colors.RESET}")
     while True:
         try:

@@ -4,6 +4,7 @@ NE_Scan — Git & GitHub Application Updater
 ==========================================
 ตรวจสอบและอัปเดต NE_Scan ผ่าน GitHub (Releases/Tags + Git `main` branch)
 - Zero External Dependencies (Pure Python Standard Library)
+- รองรับ Update Channel: `stable` (ค่าเริ่มต้น, ข้าม -beta.) และ `beta` (opt-in)
 - ปลอดภัย: ใช้ `git pull --ff-only`, ปฏิเสธอัปเดตหากมีไฟล์ที่แก้ค้าง (dirty tree)
 - ไม่แตะต้องข้อมูลส่วนตัว (credential.json, *.pem, data/, output/, oui_cache.json)
 - บน macOS จะ rebuild `mac-os/NE_Scan.app` ให้อัตโนมัติหลังอัปเดต
@@ -11,6 +12,7 @@ NE_Scan — Git & GitHub Application Updater
 Usage:
     python3 updater.py --status
     python3 updater.py --check
+    python3 updater.py --channel beta --check
     python3 updater.py --apply
 """
 
@@ -25,11 +27,29 @@ import urllib.error
 import urllib.request
 
 import mac_ip_db
+import ne_version
 
 ALLOWED_OWNER = "themoon-789"
 TRUSTED_RELEASE_AUTHORS = (ALLOWED_OWNER, "github-actions[bot]")
 DEFAULT_REPO = f"{ALLOWED_OWNER}/NE-Scan-Tools"
 DEFAULT_BRANCH = "main"
+VALID_CHANNELS = ("stable", "beta")
+DEFAULT_CHANNEL = "stable"
+
+_SEMVER_PARSE_RE = re.compile(
+    r"^\s*[vV]?(\d+)\.(\d+)(?:\.(\d+))?(?:[-.]?(alpha|a|beta|b|rc|dev|pre|[a-z]+)[.-]?(\d*))?\s*$",
+    re.IGNORECASE,
+)
+_PRE_STAGE = {
+    "dev": 0,
+    "pre": 0,
+    "alpha": 1,
+    "a": 1,
+    "beta": 2,
+    "b": 2,
+    "rc": 3,
+}
+_INVALID_VERSION = (-1, 0, 0, 0, 0)
 
 
 def is_trusted_remote(remote_url, allowed_owner=ALLOWED_OWNER):
@@ -41,12 +61,86 @@ def is_trusted_remote(remote_url, allowed_owner=ALLOWED_OWNER):
     return bool(re.search(pattern, text, re.IGNORECASE))
 
 
+def is_beta_tag(tag_name):
+    """คืน True หาก tag เป็นเวอร์ชัน pre-release beta (-beta.)"""
+    return "-beta." in str(tag_name or "").strip().lower()
+
+
 def parse_version(ver_str):
-    """แปลงเวอร์ชันเช่น 'v2.5.0' หรือ '2.5.0' เป็น tuple ของตัวเลข (2, 5, 0)"""
+    """แปลง SemVer/beta เป็น 5-int tuple ที่เรียงลำดับถูกต้อง (invalid < alpha < beta < rc < stable)"""
     if not ver_str:
-        return (0,)
-    nums = re.findall(r"\d+", str(ver_str))
-    return tuple(int(n) for n in nums[:4]) if nums else (0,)
+        return _INVALID_VERSION
+    text = str(ver_str).split("+", 1)[0].strip()
+    match = _SEMVER_PARSE_RE.match(text)
+    if not match:
+        return _INVALID_VERSION
+    major = int(match.group(1))
+    minor = int(match.group(2))
+    patch = int(match.group(3) or 0)
+    tag = match.group(4)
+    pre_digits = match.group(5)
+    if not tag:
+        return (major, minor, patch, 4, 0)
+    stage = _PRE_STAGE.get(tag.lower(), 0)
+    pre_num = int(pre_digits) if pre_digits else 0
+    return (major, minor, patch, stage, pre_num)
+
+
+def get_user_config_path():
+    """คืน path ของไฟล์ตั้งค่าผู้ใช้ (อยู่นอกโฟลเดอร์ git repo เสมอ)"""
+    env_dir = os.environ.get("NE_SCAN_CONFIG_DIR", "").strip()
+    if env_dir:
+        return os.path.join(os.path.abspath(env_dir), "config.json")
+    sys_name = platform.system().lower()
+    if sys_name == "windows":
+        base = os.environ.get("APPDATA") or os.path.expanduser("~")
+        return os.path.join(base, "NE_Scan", "config.json")
+    if sys_name == "darwin":
+        return os.path.join(
+            os.path.expanduser("~"), "Library", "Application Support", "NE_Scan", "config.json"
+        )
+    xdg = os.environ.get("XDG_CONFIG_HOME") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(xdg, "ne_scan", "config.json")
+
+
+def load_update_channel(config_path=None):
+    """อ่านช่องอัปเดตที่ผู้ใช้เลือกไว้ (ค่าเริ่มต้น: stable)"""
+    path = config_path or get_user_config_path()
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        if isinstance(data, dict):
+            ch = str(data.get("update_channel", DEFAULT_CHANNEL)).strip().lower()
+            if ch in VALID_CHANNELS:
+                return ch
+    except Exception:
+        pass
+    return DEFAULT_CHANNEL
+
+
+def save_update_channel(channel, config_path=None):
+    """บันทึกช่องอัปเดต (stable/beta) ลงไฟล์ config ของผู้ใช้"""
+    norm = str(channel or "").strip().lower()
+    if norm not in VALID_CHANNELS:
+        raise ValueError(f"Invalid update channel '{channel}': choose from {VALID_CHANNELS}")
+    path = config_path or get_user_config_path()
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    data = {}
+    if os.path.isfile(path):
+        try:
+            with open(path, "r", encoding="utf-8") as fh:
+                existing = json.load(fh)
+            if isinstance(existing, dict):
+                data = existing
+        except Exception:
+            data = {}
+    data["update_channel"] = norm
+    with open(path, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    return norm, path
 
 
 def get_repo_root():
@@ -124,7 +218,7 @@ def _fetch_json(url, timeout=8):
     req = urllib.request.Request(
         url,
         headers={
-            "User-Agent": f"{mac_ip_db.APP_NAME}/{mac_ip_db.APP_VERSION}",
+            "User-Agent": f"{ne_version.APP_NAME}/{ne_version.__version__}",
             "Accept": "application/vnd.github+json",
         },
     )
@@ -132,15 +226,76 @@ def _fetch_json(url, timeout=8):
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
-def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, repo_dir=None):
-    """ตรวจสอบเวอร์ชันล่าสุดและ commit ล่าสุดจาก GitHub (อนุญาตเฉพาะ owner ที่กำหนด)"""
+def _check_release_author(rel, trusted_authors):
+    """คืน login ของ author ถ้าไม่อยู่ในรายการที่อนุญาต มิฉะนั้นคืน None"""
+    rel_author = (rel.get("author") or {}).get("login")
+    if rel_author and rel_author.lower() not in trusted_authors:
+        return rel_author
+    return None
+
+
+def _pick_release_from_list(releases, include_beta, trusted_authors):
+    """เลือก Release ที่เวอร์ชันสูงสุดตาม channel และตรวจสอบสิทธิ์ author"""
+    candidates = []
+    for rel in releases:
+        if not isinstance(rel, dict) or rel.get("draft"):
+            continue
+        untrusted = _check_release_author(rel, trusted_authors)
+        if untrusted:
+            return None, untrusted
+        tag = (rel.get("tag_name") or "").strip()
+        if not tag:
+            continue
+        is_pre = bool(rel.get("prerelease")) or is_beta_tag(tag)
+        if not include_beta and is_pre:
+            continue
+        candidates.append(rel)
+    if not candidates:
+        return None, None
+    best = max(candidates, key=lambda r: parse_version(r.get("tag_name", "")))
+    return best, None
+
+
+def _pick_tag_from_list(tags, include_beta):
+    """เลือก Git tag ที่เวอร์ชันสูงสุดตาม channel"""
+    names = []
+    for item in tags:
+        if not isinstance(item, dict):
+            continue
+        name = (item.get("name") or "").strip()
+        if not name:
+            continue
+        if not include_beta and is_beta_tag(name):
+            continue
+        names.append(name)
+    if not names:
+        return None
+    return max(names, key=parse_version)
+
+
+def check_github_update(
+    repo=DEFAULT_REPO,
+    branch=DEFAULT_BRANCH,
+    timeout=8,
+    repo_dir=None,
+    channel=None,
+):
+    """ตรวจสอบเวอร์ชันล่าสุดและ commit ล่าสุดจาก GitHub (อนุญาตเฉพาะ owner และ channel ที่กำหนด)"""
+    active_channel = (
+        str(channel).strip().lower() if channel is not None else load_update_channel()
+    )
+    if active_channel not in VALID_CHANNELS:
+        raise ValueError(f"Invalid update channel '{active_channel}'")
+    include_beta = active_channel == "beta"
+
     local = get_local_git_info(repo_dir=repo_dir)
-    current_ver = mac_ip_db.APP_VERSION
+    current_ver = ne_version.__version__
     if not (repo or "").lower().startswith(f"{ALLOWED_OWNER.lower()}/"):
         return {
             "ok": False,
             "repo": repo,
             "branch": branch,
+            "channel": active_channel,
             "trusted_owner": ALLOWED_OWNER,
             "author": None,
             "current_version": f"v{current_ver}",
@@ -148,6 +303,7 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
             "local_commit": local["commit"],
             "remote_commit": None,
             "update_available": False,
+            "is_prerelease": False,
             "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
             "notes": "",
             "is_git_repo": local["is_git_repo"],
@@ -159,49 +315,104 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
     release_url = f"https://github.com/{repo}/releases"
     notes = ""
     author = None
+    latest_is_prerelease = False
     remote_commit = None
     err_msg = None
+    trusted_authors = {a.lower() for a in TRUSTED_RELEASE_AUTHORS}
 
-    # 1. Try latest GitHub Release, fallback to latest tag
+    def _untrusted_author_response(bad_author):
+        return {
+            "ok": False,
+            "repo": repo,
+            "branch": branch,
+            "channel": active_channel,
+            "trusted_owner": ALLOWED_OWNER,
+            "author": bad_author,
+            "current_version": f"v{current_ver}",
+            "latest_version": f"v{current_ver}",
+            "local_commit": local["commit"],
+            "remote_commit": None,
+            "update_available": False,
+            "is_prerelease": False,
+            "release_url": release_url,
+            "notes": "",
+            "is_git_repo": local["is_git_repo"],
+            "dirty": local["dirty"],
+            "error": (
+                f"Untrusted release author '{bad_author}': "
+                f"only {ALLOWED_OWNER} (or {ALLOWED_OWNER}'s GitHub Actions) is allowed"
+            ),
+        }
+
+    # 1. Query GitHub Releases respecting selected channel, fallback to tags
     try:
-        rel = _fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", timeout=timeout)
-        if isinstance(rel, dict):
-            rel_author = (rel.get("author") or {}).get("login")
-            trusted_authors = {a.lower() for a in TRUSTED_RELEASE_AUTHORS}
-            if rel_author and rel_author.lower() not in trusted_authors:
-                return {
-                    "ok": False,
-                    "repo": repo,
-                    "branch": branch,
-                    "trusted_owner": ALLOWED_OWNER,
-                    "author": rel_author,
-                    "current_version": f"v{current_ver}",
-                    "latest_version": f"v{current_ver}",
-                    "local_commit": local["commit"],
-                    "remote_commit": None,
-                    "update_available": False,
-                    "release_url": release_url,
-                    "notes": "",
-                    "is_git_repo": local["is_git_repo"],
-                    "dirty": local["dirty"],
-                    "error": f"Untrusted release author '{rel_author}': only {ALLOWED_OWNER} (or {ALLOWED_OWNER}'s GitHub Actions) is allowed",
-                }
-            author = rel_author
-            latest_ver = (rel.get("tag_name") or "").strip() or None
-            release_url = rel.get("html_url") or release_url
-            notes = (rel.get("body") or "")[:400]
-    except Exception:
+        if include_beta:
+            rel_list = _fetch_json(
+                f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                timeout=timeout,
+            )
+            if isinstance(rel_list, list):
+                picked, bad_author = _pick_release_from_list(
+                    rel_list, include_beta=True, trusted_authors=trusted_authors
+                )
+                if bad_author:
+                    return _untrusted_author_response(bad_author)
+                if picked:
+                    author = (picked.get("author") or {}).get("login")
+                    latest_ver = (picked.get("tag_name") or "").strip() or None
+                    release_url = picked.get("html_url") or release_url
+                    notes = (picked.get("body") or "")[:400]
+                    latest_is_prerelease = bool(
+                        picked.get("prerelease") or is_beta_tag(latest_ver)
+                    )
+        else:
+            rel = _fetch_json(
+                f"https://api.github.com/repos/{repo}/releases/latest",
+                timeout=timeout,
+            )
+            if isinstance(rel, dict):
+                bad_author = _check_release_author(rel, trusted_authors)
+                if bad_author:
+                    return _untrusted_author_response(bad_author)
+                tag_name = (rel.get("tag_name") or "").strip()
+                if tag_name and not rel.get("prerelease") and not is_beta_tag(tag_name):
+                    author = (rel.get("author") or {}).get("login")
+                    latest_ver = tag_name
+                    release_url = rel.get("html_url") or release_url
+                    notes = (rel.get("body") or "")[:400]
+                else:
+                    rel_list = _fetch_json(
+                        f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                        timeout=timeout,
+                    )
+                    if isinstance(rel_list, list):
+                        picked, bad_author2 = _pick_release_from_list(
+                            rel_list, include_beta=False, trusted_authors=trusted_authors
+                        )
+                        if bad_author2:
+                            return _untrusted_author_response(bad_author2)
+                        if picked:
+                            author = (picked.get("author") or {}).get("login")
+                            latest_ver = (picked.get("tag_name") or "").strip() or None
+                            release_url = picked.get("html_url") or release_url
+                            notes = (picked.get("body") or "")[:400]
+    except Exception as rel_exc:
         try:
-            tags = _fetch_json(f"https://api.github.com/repos/{repo}/tags?per_page=1", timeout=timeout)
+            tags = _fetch_json(
+                f"https://api.github.com/repos/{repo}/tags?per_page=20",
+                timeout=timeout,
+            )
             if isinstance(tags, list) and tags:
-                latest_ver = (tags[0].get("name") or "").strip() or None
+                latest_ver = _pick_tag_from_list(tags, include_beta=include_beta)
+                latest_is_prerelease = is_beta_tag(latest_ver)
         except Exception as exc:
-            err_msg = str(exc)
+            err_msg = str(exc) or str(rel_exc)
 
     # 2. Check latest commit on branch
     try:
         commit_info = _fetch_json(
-            f"https://api.github.com/repos/{repo}/commits/{branch}", timeout=timeout
+            f"https://api.github.com/repos/{repo}/commits/{branch}",
+            timeout=timeout,
         )
         if isinstance(commit_info, dict) and commit_info.get("sha"):
             remote_commit = str(commit_info["sha"])[:7]
@@ -210,7 +421,9 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
             err_msg = str(exc)
 
     ok = bool(latest_ver or remote_commit)
-    newer_release = bool(latest_ver and parse_version(latest_ver) > parse_version(current_ver))
+    newer_release = bool(
+        latest_ver and parse_version(latest_ver) > parse_version(current_ver)
+    )
     newer_commit = bool(
         local["is_git_repo"]
         and local["branch"] == branch
@@ -218,12 +431,13 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
         and remote_commit
         and local["commit"] != remote_commit
     )
-    update_available = newer_release or newer_commit
+    update_available = (newer_release or newer_commit) if include_beta else newer_release
 
     return {
         "ok": ok,
         "repo": repo,
         "branch": branch,
+        "channel": active_channel,
         "trusted_owner": ALLOWED_OWNER,
         "author": author,
         "current_version": f"v{current_ver}",
@@ -231,6 +445,7 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
         "local_commit": local["commit"],
         "remote_commit": remote_commit,
         "update_available": update_available,
+        "is_prerelease": latest_is_prerelease,
         "release_url": release_url,
         "notes": notes,
         "is_git_repo": local["is_git_repo"],
@@ -289,7 +504,7 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
     updated = bool(old_commit != new_commit)
 
     app_rebuilt = False
-    builder_path = os.path.join(target, "mac-os", "build_mac_app.py")
+    builder_path = os.path.join(target, "packaging", "macos", "build_mac_app.py")
     if rebuild_mac_app and platform.system().lower() == "darwin" and os.path.isfile(builder_path):
         rb = subprocess.run([sys.executable, builder_path], cwd=target, capture_output=True, text=True)
         app_rebuilt = rb.returncode == 0
@@ -312,10 +527,14 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
     }
 
 
-def print_status(repo_dir=None):
-    """แสดงสถานะเวอร์ชันและ Git ของเครื่องปัจจุบัน"""
+def print_status(repo_dir=None, channel=None):
+    """แสดงสถานะเวอร์ชัน, ช่องอัปเดต และ Git ของเครื่องปัจจุบัน"""
     info = get_local_git_info(repo_dir=repo_dir)
-    print(f"\n  NE_Scan v{mac_ip_db.APP_VERSION} (DB: {mac_ip_db.DB_UPDATED})")
+    active_channel = channel or load_update_channel()
+    build_kind = "BETA (Pre-release)" if ne_version.is_beta() else "Stable"
+    print(f"\n  NE_Scan {ne_version.format_version_banner()} (DB: {mac_ip_db.DB_UPDATED})")
+    print(f"  Build     : {build_kind}")
+    print(f"  Channel   : {active_channel}")
     print(f"  Trusted   : {ALLOWED_OWNER} only")
     print("  " + "─" * 48)
     if info["is_git_repo"]:
@@ -333,13 +552,26 @@ def main(argv=None):
     parser.add_argument("--status", action="store_true", help="แสดงเวอร์ชันและสถานะ Git")
     parser.add_argument("--check", action="store_true", help="ตรวจสอบอัปเดตจาก GitHub")
     parser.add_argument("--apply", action="store_true", help="อัปเดตทันทีด้วย git pull --ff-only")
+    parser.add_argument(
+        "--channel",
+        choices=list(VALID_CHANNELS),
+        default=None,
+        help="เลือกช่องรับอัปเดต (stable = ค่าเริ่มต้น, beta = รับ Pre-release)",
+    )
     parser.add_argument("--repo", default=DEFAULT_REPO, help="GitHub repo (owner/name)")
     parser.add_argument("--branch", default=DEFAULT_BRANCH, help="Git branch (default: main)")
     parser.add_argument("--no-rebuild", action="store_true", help="ไม่ต้อง rebuild macOS .app")
     args = parser.parse_args(argv)
 
+    if args.channel is not None:
+        saved_ch, cfg_path = save_update_channel(args.channel)
+        print(f"  ⚙️  บันทึกช่องรับอัปเดตเป็น '{saved_ch}' ({cfg_path})")
+        active_channel = saved_ch
+    else:
+        active_channel = load_update_channel()
+
     if args.status:
-        print_status()
+        print_status(channel=active_channel)
         return
 
     if args.apply:
@@ -351,13 +583,15 @@ def main(argv=None):
         sys.exit(1)
 
     # Default: check
-    info = check_github_update(repo=args.repo, branch=args.branch)
+    info = check_github_update(repo=args.repo, branch=args.branch, channel=active_channel)
     if not info["ok"]:
         print(f"  ❌ ตรวจสอบอัปเดตไม่สำเร็จ: {info['error']}")
         sys.exit(1)
 
     print(f"\n  Current : {info['current_version']} ({info['local_commit'] or 'non-git'})")
-    print(f"  Latest  : {info['latest_version']} ({info['remote_commit'] or '-'})")
+    print(f"  Channel : {info['channel']}")
+    pre_label = " [BETA Pre-release]" if info.get("is_prerelease") else ""
+    print(f"  Latest  : {info['latest_version']}{pre_label} ({info['remote_commit'] or '-'})")
     print(f"  Owner   : {ALLOWED_OWNER} (locked)")
     if info["update_available"]:
         print(f"  🆕 มีอัปเดตใหม่! ดูได้ที่: {info['release_url']}")
