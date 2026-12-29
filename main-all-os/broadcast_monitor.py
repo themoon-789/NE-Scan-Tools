@@ -18,6 +18,7 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
+import json
 import os
 import sys
 import re

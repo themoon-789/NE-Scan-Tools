@@ -85,6 +85,7 @@ _SSHServerBase = getattr(paramiko, "ServerInterface", object)
 
 def _ensure_paramiko_bases():
     """Bind paramiko interface bases onto SimpleSFTPServer and CiscoSSHServer."""
+    global SimpleSFTPServer, CiscoSSHServer
     pkg = require_paramiko()
     sftp_base = getattr(pkg, "SFTPServerInterface", object)
     ssh_base = getattr(pkg, "ServerInterface", object)
@@ -93,13 +94,15 @@ def _ensure_paramiko_bases():
         try:
             SimpleSFTPServer.__bases__ = (sftp_base,)
         except TypeError:
-            pass
+            ns = {k: v for k, v in SimpleSFTPServer.__dict__.items() if k not in ("__dict__", "__weakref__")}
+            SimpleSFTPServer = type("SimpleSFTPServer", (sftp_base,), ns)
 
     if isinstance(ssh_base, type) and ssh_base is not object and ssh_base not in CiscoSSHServer.__mro__:
         try:
             CiscoSSHServer.__bases__ = (ssh_base,)
         except TypeError:
-            pass
+            ns = {k: v for k, v in CiscoSSHServer.__dict__.items() if k not in ("__dict__", "__weakref__")}
+            CiscoSSHServer = type("CiscoSSHServer", (ssh_base,), ns)
 
     return SimpleSFTPServer, CiscoSSHServer
 # ==============================

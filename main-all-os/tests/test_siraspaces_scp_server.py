@@ -114,18 +114,33 @@ class TestSiraspacesSCPServer(unittest.TestCase):
             self.assertIn(fake_pkg.SFTPServerInterface, sftp_cls.__mro__)
             self.assertIn(fake_pkg.ServerInterface, ssh_cls.__mro__)
 
+    def _close_added_handlers(self):
+        root_logger = logging.getLogger()
+        for h in list(root_logger.handlers):
+            if h not in self._saved_handlers:
+                root_logger.removeHandler(h)
+                try:
+                    h.close()
+                except Exception:
+                    pass
+        root_logger.handlers = self._saved_handlers
+        root_logger.setLevel(self._saved_level)
+
     def test_logging_paths_safe_join_and_human_size(self):
         with temp_cwd() as tmp:
-            log_file = tmp / "logs" / "scp.log"
-            self.scp_mod.configure_logging(log_file=str(log_file))
-            self.assertTrue(log_file.parent.exists())
+            try:
+                log_file = tmp / "logs" / "scp.log"
+                self.scp_mod.configure_logging(log_file=str(log_file))
+                self.assertTrue(log_file.parent.exists())
 
-            root = self.scp_mod.ensure_root_dir(str(tmp / "root"))
-            self.assertTrue(root.is_dir())
-            joined = self.scp_mod.safe_join(root, "/sub/image.bin")
-            self.assertEqual(joined, (root / "sub" / "image.bin").resolve())
-            with self.assertRaises(ValueError):
-                self.scp_mod.safe_join(root, "../../etc/passwd")
+                root = self.scp_mod.ensure_root_dir(str(tmp / "root"))
+                self.assertTrue(root.is_dir())
+                joined = self.scp_mod.safe_join(root, "/sub/image.bin")
+                self.assertEqual(joined, (root / "sub" / "image.bin").resolve())
+                with self.assertRaises(ValueError):
+                    self.scp_mod.safe_join(root, "../../etc/passwd")
+            finally:
+                self._close_added_handlers()
 
         self.assertIn("B", self.scp_mod.human_size(500))
         self.assertIn("KB", self.scp_mod.human_size(2048))
@@ -230,62 +245,65 @@ class TestSiraspacesSCPServer(unittest.TestCase):
         self.scp_mod.paramiko = fake_pkg
 
         with temp_cwd() as tmp:
-            key_path = tmp / "host.pem"
-            key = self.scp_mod.load_or_create_host_key(str(key_path))
-            self.assertTrue(key_path.exists())
-            # Reload valid key
-            self.scp_mod.load_or_create_host_key(str(key_path))
-            # Regenerate invalid key
-            key_path.write_text("INVALID", encoding="utf-8")
-            self.scp_mod.load_or_create_host_key(str(key_path))
+            try:
+                key_path = tmp / "host.pem"
+                key = self.scp_mod.load_or_create_host_key(str(key_path))
+                self.assertTrue(key_path.exists())
+                # Reload valid key
+                self.scp_mod.load_or_create_host_key(str(key_path))
+                # Regenerate invalid key
+                key_path.write_text("INVALID", encoding="utf-8")
+                self.scp_mod.load_or_create_host_key(str(key_path))
 
-            # handle_client
-            client_sock = FakeSocket()
-            with mock.patch("extras.siraspaces.scp_server.time.sleep" if "extras.siraspaces.scp_server" in sys.modules else "time.sleep"):
-                with mock.patch.object(self.scp_mod.time, "sleep"):
-                    self.scp_mod.handle_client(client_sock, key)
-            self.assertTrue(client_sock.closed)
+                # handle_client
+                client_sock = FakeSocket()
+                with mock.patch("extras.siraspaces.scp_server.time.sleep" if "extras.siraspaces.scp_server" in sys.modules else "time.sleep"):
+                    with mock.patch.object(self.scp_mod.time, "sleep"):
+                        self.scp_mod.handle_client(client_sock, key)
+                self.assertTrue(client_sock.closed)
 
-            # parse_args
-            args = self.scp_mod.parse_args(["--host", "127.0.0.1", "--port", "2222", "--root", str(tmp), "--user", "u", "--password", "p", "--key", str(key_path), "--log", str(tmp / "l.log")])
-            self.assertEqual(args.port, 2222)
-            self.assertEqual(args.user, "u")
+                # parse_args
+                args = self.scp_mod.parse_args(["--host", "127.0.0.1", "--port", "2222", "--root", str(tmp), "--user", "u", "--password", "p", "--key", str(key_path), "--log", str(tmp / "l.log")])
+                self.assertEqual(args.port, 2222)
+                self.assertEqual(args.user, "u")
 
-            # main: missing paramiko -> sys.exit(1)
-            self.scp_mod.paramiko = None
-            with mock.patch.dict(sys.modules, {"paramiko": None}), suppress_output():
-                with self.assertRaises(SystemExit) as cm:
+                # main: missing paramiko -> sys.exit(1)
+                self.scp_mod.paramiko = None
+                with mock.patch.dict(sys.modules, {"paramiko": None}), suppress_output():
+                    with self.assertRaises(SystemExit) as cm:
+                        self.scp_mod.main(["--port", "2222", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
+                    self.assertEqual(cm.exception.code, 1)
+
+                # main: PermissionError on port < 1024 -> sys.exit(1)
+                self.scp_mod.paramiko = fake_pkg
+                bad_srv = FakeSocket()
+                bad_srv.bind = mock.MagicMock(side_effect=PermissionError("denied"))
+                with mock.patch.object(self.scp_mod.socket, "socket", return_value=bad_srv), suppress_output() as (out, _):
+                    with self.assertRaises(SystemExit) as cm:
+                        self.scp_mod.main(["--port", "22", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
+                    self.assertEqual(cm.exception.code, 1)
+                    self.assertIn("--port 2222", out.getvalue())
+
+                # main: happy path accepting one client then KeyboardInterrupt
+                (tmp / "sample.bin").write_bytes(b"123")
+                srv_sock = FakeSocket()
+                cli_sock = FakeSocket()
+                done_evt = threading.Event()
+                orig_handle_client = self.scp_mod.handle_client
+                def wrapped_handle(sock, hk):
+                    try:
+                        orig_handle_client(sock, hk)
+                    finally:
+                        done_evt.set()
+                srv_sock.accept_queue = [(cli_sock, ("127.0.0.1", 55555))]
+                with mock.patch.object(self.scp_mod.socket, "socket", return_value=srv_sock), \
+                     mock.patch.object(self.scp_mod.time, "sleep"), \
+                     mock.patch.object(self.scp_mod, "handle_client", side_effect=wrapped_handle), \
+                     suppress_output():
                     self.scp_mod.main(["--port", "2222", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
-                self.assertEqual(cm.exception.code, 1)
-
-            # main: PermissionError on port < 1024 -> sys.exit(1)
-            self.scp_mod.paramiko = fake_pkg
-            bad_srv = FakeSocket()
-            bad_srv.bind = mock.MagicMock(side_effect=PermissionError("denied"))
-            with mock.patch.object(self.scp_mod.socket, "socket", return_value=bad_srv), suppress_output() as (out, _):
-                with self.assertRaises(SystemExit) as cm:
-                    self.scp_mod.main(["--port", "22", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
-                self.assertEqual(cm.exception.code, 1)
-                self.assertIn("--port 2222", out.getvalue())
-
-            # main: happy path accepting one client then KeyboardInterrupt
-            (tmp / "sample.bin").write_bytes(b"123")
-            srv_sock = FakeSocket()
-            cli_sock = FakeSocket()
-            done_evt = threading.Event()
-            orig_handle_client = self.scp_mod.handle_client
-            def wrapped_handle(sock, hk):
-                try:
-                    orig_handle_client(sock, hk)
-                finally:
-                    done_evt.set()
-            srv_sock.accept_queue = [(cli_sock, ("127.0.0.1", 55555))]
-            with mock.patch.object(self.scp_mod.socket, "socket", return_value=srv_sock), \
-                 mock.patch.object(self.scp_mod.time, "sleep"), \
-                 mock.patch.object(self.scp_mod, "handle_client", side_effect=wrapped_handle), \
-                 suppress_output():
-                self.scp_mod.main(["--port", "2222", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
-                self.assertTrue(done_evt.wait(timeout=2.0))
+                    self.assertTrue(done_evt.wait(timeout=2.0))
+            finally:
+                self._close_added_handlers()
 
 
 if __name__ == "__main__":

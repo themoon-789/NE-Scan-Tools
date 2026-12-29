@@ -114,7 +114,7 @@ class MyThread(threading.Thread):
                                 #shareCommon.device_ip[self.ip]["progress"]["on_progress"] = False
                                 #return
                         else: 
-                            update_table(self.index, self.ip, hostname, "-", f"🚫 Cannot verify platform error, {shareCommon.device_ip[self.ip]["error"]}", "-")
+                            update_table(self.index, self.ip, hostname, "-", f"🚫 Cannot verify platform error, {shareCommon.device_ip[self.ip]['error']}", "-")
                             shareCommon.device_ip[self.ip]["progress"]["on_progress"] = False
 
                     else:

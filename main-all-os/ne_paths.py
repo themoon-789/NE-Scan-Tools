@@ -35,11 +35,13 @@ def out_path(filename):
 def find_inputs(*patterns):
     """ค้นหาไฟล์ตาม pattern ใน cwd, data/ และ output/ (ไม่ซ้ำ, เรียงตามชื่อ)"""
     seen, results = set(), []
+    cwd_real = os.path.realpath(os.getcwd())
     for base in (os.getcwd(), DATA_DIR, OUTPUT_DIR):
         for pat in patterns:
             for f in glob.glob(os.path.join(base, pat)):
-                key = os.path.abspath(f)
+                real = os.path.realpath(f)
+                key = os.path.normcase(real)
                 if key not in seen:
                     seen.add(key)
-                    results.append(os.path.relpath(f))
+                    results.append(os.path.relpath(real, cwd_real))
     return sorted(results)

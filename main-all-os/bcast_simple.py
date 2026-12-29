@@ -579,7 +579,7 @@ def summary(iface, start_time):
   Total     : {C['N']}{total:,}{C['X']} packets
   Broadcast : {C['Y']}{bcast:,}{C['X']}
   Multicast : {C['B']}{mcast:,}{C['X']}
-  Devices   : {C['G']}{Colors.BOLD if 'Colors' in globals() else C['N']}{total_devs} อุปกรณ์{C['X']}
+  Devices   : {C['G']}{C['N']}{total_devs} อุปกรณ์{C['X']}
   Storm     : {'🔴 YES' if storm_flag[0] else '🟢 NO'}
 """)
 
