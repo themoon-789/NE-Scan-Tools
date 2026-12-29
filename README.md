@@ -1,8 +1,12 @@
-# NE_Scan — All-OS Network Security Toolkit (v2.5.1)
+# NE_Scan — All-OS Network Security Toolkit (v2.6.0)
+
+[![CI](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml/badge.svg)](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11%2B-blue)
+![License](https://img.shields.io/badge/license-MIT-green)
 
 > ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรเท่านั้น
 
-ชุดเครื่องมือตรวจสอบและวิเคราะห์ความปลอดภัยเครือข่ายแบบ **All-in-One (Pure Python Standard Library — Zero External Dependencies)** ใช้งานได้ครบทั้ง **macOS**, **Windows 10/11** และ **Linux** มาพร้อมทั้ง **Offline Desktop Web UI**, **Interactive Terminal CLI** และระบบ **อัปเดตผ่าน Git / GitHub ในตัว**
+ชุดเครื่องมือตรวจสอบและวิเคราะห์ความปลอดภัยเครือข่ายแบบ **All-in-One (Python 3.11+ Standard Library — Zero External Dependencies)** ใช้งานได้ครบทั้ง **macOS**, **Windows 10/11** และ **Linux** มาพร้อมทั้ง **Offline Desktop Web UI**, **Interactive Terminal CLI** และระบบ **อัปเดตผ่าน Git / GitHub ในตัว**
 
 ---
 
@@ -86,8 +90,10 @@ python3 tests/verify_coverage.py
 
 ## 📚 เอกสารเพิ่มเติม
 
+- [main-all-os/docs/SDLC_ARCHITECTURE.md](main-all-os/docs/SDLC_ARCHITECTURE.md) — พิมพ์เขียว Enterprise DevSecOps SDLC & Open-Core Architecture
 - [main-all-os/docs/USER_GUIDE.md](main-all-os/docs/USER_GUIDE.md) — คู่มือการใช้งานฉบับเต็ม
 - [main-all-os/docs/UPDATE_GUIDE.md](main-all-os/docs/UPDATE_GUIDE.md) — คู่มือการอัปเดตแอป การเชื่อมต่อ Git และการออก Release
 - [main-all-os/docs/ROADMAP_v3.md](main-all-os/docs/ROADMAP_v3.md) — แผนพัฒนา NE_Scan v3.0
+- [CHANGELOG.md](CHANGELOG.md) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md)
 - [mac-os/README.md](mac-os/README.md) — คู่มือสำหรับ macOS
 - [windows/README.md](windows/README.md) — คู่มือสำหรับ Windows 10/11

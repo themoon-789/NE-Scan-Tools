@@ -159,6 +159,30 @@ print("ZERO_DEP_OK")
             mod = importlib.import_module(mod_name)
             self.assertEqual(mod.APP_VERSION, ver, msg=f"{mod_name}.APP_VERSION mismatch")
 
+    def test_pyproject_and_devsecops_files(self):
+        import tomllib
+        import mac_ip_db
+
+        root = REPO_ROOT.parent
+        pyproject_path = root / "pyproject.toml"
+        self.assertTrue(pyproject_path.is_file())
+        data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["project"]["version"], mac_ip_db.APP_VERSION)
+        self.assertEqual(data["project"]["dependencies"], [])
+
+        for rel in (
+            "CHANGELOG.md",
+            "SECURITY.md",
+            "CONTRIBUTING.md",
+            ".github/pull_request_template.md",
+            ".github/dependabot.yml",
+            ".github/workflows/ci.yml",
+            ".github/workflows/release.yml",
+            "packaging/homebrew/ne-scan-tools.rb",
+            "main-all-os/docs/SDLC_ARCHITECTURE.md",
+        ):
+            self.assertTrue((root / rel).is_file(), msg=f"Missing DevSecOps file: {rel}")
+
 
 if __name__ == "__main__":
     unittest.main()
