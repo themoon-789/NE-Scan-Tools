@@ -10,6 +10,7 @@ Usage:
     python security_monitor.py
 """
 
+from mac_ip_db import APP_VERSION
 import os
 import sys
 import time
@@ -132,7 +133,7 @@ def main():
 {Colors.CYAN}{Colors.BOLD}
 ╔══════════════════════════════════════════════════════════════════╗
 ║                                                                  ║
-║     Security Monitoring & Privacy Audit Toolkit v1.0             ║
+║     Security Monitoring & Privacy Audit Toolkit v{APP_VERSION}          ║
 ║     (Defensive Project Tool for Privacy & Audit)                 ║
 ║                                                                  ║
 ╚══════════════════════════════════════════════════════════════════╝

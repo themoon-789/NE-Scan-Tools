@@ -14,6 +14,7 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
+from mac_ip_db import APP_VERSION
 import socket
 import sys
 import time
@@ -558,7 +559,7 @@ def print_banner():
 ║      ███████║╚██████╗██║  ██║██║ ╚████║                         ║
 ║      ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝                         ║
 ║                                                                  ║
-║           {Colors.YELLOW}Port Scanner v2.0{Colors.CYAN}                                   ║
+║           {Colors.YELLOW}Port Scanner v{APP_VERSION}{Colors.CYAN}                                 ║
 ║           {Colors.DIM}Scan · Detect · Identify{Colors.RESET}{Colors.CYAN}{Colors.BOLD}                       ║
 ║                                                                  ║
 ╚══════════════════════════════════════════════════════════════════╝

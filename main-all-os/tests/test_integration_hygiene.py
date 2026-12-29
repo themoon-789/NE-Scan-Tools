@@ -148,6 +148,17 @@ print("ZERO_DEP_OK")
         self.assertEqual(res_scp.returncode, 0)
         self.assertIn("--port", res_scp.stdout)
 
+    def test_consistent_app_version_across_scripts(self):
+        import importlib
+        import mac_ip_db
+        ver = mac_ip_db.APP_VERSION
+        for mod_name in (
+            "main", "network_scanner", "port_scanner", "vuln_scanner",
+            "security_monitor", "windows_audit", "lookup_tool", "network_mapper",
+        ):
+            mod = importlib.import_module(mod_name)
+            self.assertEqual(mod.APP_VERSION, ver, msg=f"{mod_name}.APP_VERSION mismatch")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -17,9 +17,29 @@ flowchart LR
 ```
 
 - **แหล่งความจริงเดียว (Single Source of Truth)**: branch **`main`** บน GitHub `themoon-789/NE-Scan-Tools`
-- **เวอร์ชันแอปและฐานข้อมูล**: เก็บไว้ที่ `main-all-os/mac_ip_db.py` (`APP_VERSION` และ `DB_UPDATED`)
+- **ล็อกสิทธิ์ผู้ปล่อยอัปเดต (Owner-Only Lock)**:
+  - GitHub Repository มี **`themoon-789`** เป็น Admin และเจ้าของเพียงคนเดียว (ไม่มี collaborator คนอื่น)
+  - GitHub **Rulesets** ป้องกันการลบ/force-push branch `main` และป้องกันการลบ/แก้ทับ tag `v*`
+  - `updater.py` ตรวจยืนยัน **`ALLOWED_OWNER = "themoon-789"`** 3 ชั้น: **repo owner**, **GitHub Release `author.login`**, และ **`origin` remote URL** (หากไม่ตรงจะปฏิเสธอัปเดตทันที)
+- **เวอร์ชันแอปและฐานข้อมูล**: เก็บไว้ที่จุดเดียวคือ `main-all-os/mac_ip_db.py` (`APP_VERSION` และ `DB_UPDATED`) — ทุกสคริปต์, Desktop Web UI และ `NE_Scan.app` ดึงค่านี้ไปแสดงอัตโนมัติ
 - **ความปลอดภัย**: ตัวอัปเดตใช้ `git pull --ff-only` เท่านั้น และจะปฏิเสธการอัปเดตถ้ามีไฟล์ที่แก้ไขค้างอยู่ (`dirty tree`) เพื่อไม่ให้เขียนทับงานของผู้ใช้
 - **ไฟล์ส่วนตัวไม่หาย**: `credential.json`, `*.pem`, `data/`, `output/`, `oui_cache.json` และ `monitor_baseline.json` ถูก `.gitignore` กันไว้ทั้งหมด
+
+---
+
+## 🏷️ แนวทางการกำหนดเลขเวอร์ชัน (Semantic Versioning)
+
+NE_Scan ใช้รูปแบบ **`vMAJOR.MINOR.PATCH`** โดยเริ่มต้นสายใหม่จาก:
+- **`v2.5.0`** — All-OS Edition baseline (`main-all-os/`, `mac-os/`, `windows/`, Desktop Web UI, Git Updater)
+- **`v2.5.1`** *(ปัจจุบัน)* — ล็อกสิทธิ์อัปเดตเฉพาะ `themoon-789`, เปิด GitHub Rulesets และรวมเลขเวอร์ชันทุกสคริปต์ให้ตรงกันทั้งหมด
+
+| หลัก | เมื่อไหร่ควรขยับ | ตัวอย่าง |
+|---|---|---|
+| **PATCH** (`v2.5.x`) | แก้บั๊ก, อัปเดต OUI/IP/CVE, แก้คู่มือ, ปรับความปลอดภัยเล็กน้อย | `v2.5.1` → `v2.5.2` |
+| **MINOR** (`v2.x.0`) | เพิ่มฟีเจอร์ใหม่หรือเครื่องมือใหม่ที่ยังใช้ร่วมกับเดิมได้ | `v2.5.1` → `v2.6.0` |
+| **MAJOR** (`vx.0.0`) | เปลี่ยนโครงสร้างใหญ่ (เช่น Refactor เป็น `ne_scan/` package ตาม [ROADMAP_v3.md](ROADMAP_v3.md)) | `v2.6.x` → `v3.0.0` |
+
+> **ข้อสำคัญ**: เวลาจะเปลี่ยนเลขเวอร์ชัน ให้แก้ที่ `main-all-os/mac_ip_db.py` (`APP_VERSION`, `DB_UPDATED`) จุดเดียว แล้วทุกโมดูลและ `NE_Scan.app` (หลัง rebuild) จะตรงกันทั้งหมด
 
 ---
 
@@ -114,7 +134,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git
 ### การ Rollback กลับเวอร์ชันก่อนหน้า
 ```bash
 git fetch --tags
-git checkout v2.5.0
+git checkout v2.5.1
 # หากต้องการ rebuild แอป macOS ให้ตรงเวอร์ชันเก่า
 python3 mac-os/build_mac_app.py
 ```
@@ -129,3 +149,4 @@ python3 mac-os/build_mac_app.py
 | `Not a git repository` | ติดตั้งใหม่ด้วย `git clone https://github.com/themoon-789/NE-Scan-Tools.git` |
 | `git pull --ff-only failed` | มี commit แยกสายในเครื่อง รัน `git status` / `git log` เพื่อตรวจหรือ `git reset --hard origin/main` (ระวังการแก้ค้างในเครื่องหาย) |
 | API Rate Limit / ออฟไลน์ | เชื่อมต่ออินเทอร์เน็ต หรือดูสถานะในเครื่องด้วย `updater.py --status` |
+| `Untrusted repository owner / release author / git remote` | ตัวอัปเดตตรวจพบว่าแหล่งอัปเดตไม่ใช่ของ `themoon-789` จึงปฏิเสธเพื่อความปลอดภัย |

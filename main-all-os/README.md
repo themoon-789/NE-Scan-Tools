@@ -1,4 +1,4 @@
-# NE_Scan – All-OS Network Security Toolkit (v2.5.0)
+# NE_Scan – All-OS Network Security Toolkit (v2.5.1)
 
 > ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรในการตรวจสอบเท่านั้น
 
@@ -23,7 +23,7 @@
 
 ---
 
-### 🌟 ฟีเจอร์ใหม่และจุดเด่น (Latest Updates — v2.5.0 / DB 2026-12)
+### 🌟 ฟีเจอร์ใหม่และจุดเด่น (Latest Updates — v2.5.1 / DB 2026-12)
 
 - 🗂️ **Unified MAC/OUI & IP Intelligence Database (`mac_ip_db.py`)**: ฐานข้อมูลกลางเดียว (**2,040 OUI prefixes / 69 vendors**) รวม Hikvision/EZVIZ/HiLook/Dahua/Reolink, Cisco Meraki, Ubiquiti, MikroTik, Aruba/HPE, Fortinet, Palo Alto, Juniper, Ruijie, Synology, QNAP, Proxmox, Supermicro, Lenovo, Raspberry Pi, Espressif, Tuya, Shelly, Starlink, Brother, Canon และ Epson พร้อมตรวจจับ **Private/Randomized MAC (LAA)**, **IPv4/IPv6 IANA/RFC Ranges**, **DNS/Cloud/Multicast Services** และรองรับอัปเดต IEEE OUI Cache ด้วย `--update-oui`
 - 🔎 **IP / MAC / Subnet Lookup Tool (`lookup_tool.py`, เมนู `[E]`)**: ค้นหา IP/CIDR/MAC (รองรับ Cisco dot `0050.56ab.cdef`), คำนวณ Subnet พร้อม **Cisco Wildcard Mask**, ค้นหา OUI ตามชื่อ Vendor และเช็คสถิติฐานข้อมูล

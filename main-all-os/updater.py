@@ -26,8 +26,18 @@ import urllib.request
 
 import mac_ip_db
 
-DEFAULT_REPO = "themoon-789/NE-Scan-Tools"
+ALLOWED_OWNER = "themoon-789"
+DEFAULT_REPO = f"{ALLOWED_OWNER}/NE-Scan-Tools"
 DEFAULT_BRANCH = "main"
+
+
+def is_trusted_remote(remote_url, allowed_owner=ALLOWED_OWNER):
+    """ตรวจสอบว่า git remote URL เป็นของเจ้าของที่อนุญาต (GitHub HTTPS/SSH)"""
+    text = (remote_url or "").strip()
+    if not text or not allowed_owner:
+        return False
+    pattern = rf"(?:^|@|//)github\.com[:/]{re.escape(allowed_owner)}/"
+    return bool(re.search(pattern, text, re.IGNORECASE))
 
 
 def parse_version(ver_str):
@@ -122,12 +132,32 @@ def _fetch_json(url, timeout=8):
 
 
 def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, repo_dir=None):
-    """ตรวจสอบเวอร์ชันล่าสุดและ commit ล่าสุดจาก GitHub"""
+    """ตรวจสอบเวอร์ชันล่าสุดและ commit ล่าสุดจาก GitHub (อนุญาตเฉพาะ owner ที่กำหนด)"""
     local = get_local_git_info(repo_dir=repo_dir)
     current_ver = mac_ip_db.APP_VERSION
+    if not (repo or "").lower().startswith(f"{ALLOWED_OWNER.lower()}/"):
+        return {
+            "ok": False,
+            "repo": repo,
+            "branch": branch,
+            "trusted_owner": ALLOWED_OWNER,
+            "author": None,
+            "current_version": f"v{current_ver}",
+            "latest_version": f"v{current_ver}",
+            "local_commit": local["commit"],
+            "remote_commit": None,
+            "update_available": False,
+            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "notes": "",
+            "is_git_repo": local["is_git_repo"],
+            "dirty": local["dirty"],
+            "error": f"Untrusted repository owner: only {ALLOWED_OWNER} is allowed",
+        }
+
     latest_ver = None
     release_url = f"https://github.com/{repo}/releases"
     notes = ""
+    author = None
     remote_commit = None
     err_msg = None
 
@@ -135,6 +165,26 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
     try:
         rel = _fetch_json(f"https://api.github.com/repos/{repo}/releases/latest", timeout=timeout)
         if isinstance(rel, dict):
+            rel_author = (rel.get("author") or {}).get("login")
+            if rel_author and rel_author.lower() != ALLOWED_OWNER.lower():
+                return {
+                    "ok": False,
+                    "repo": repo,
+                    "branch": branch,
+                    "trusted_owner": ALLOWED_OWNER,
+                    "author": rel_author,
+                    "current_version": f"v{current_ver}",
+                    "latest_version": f"v{current_ver}",
+                    "local_commit": local["commit"],
+                    "remote_commit": None,
+                    "update_available": False,
+                    "release_url": release_url,
+                    "notes": "",
+                    "is_git_repo": local["is_git_repo"],
+                    "dirty": local["dirty"],
+                    "error": f"Untrusted release author '{rel_author}': only {ALLOWED_OWNER} is allowed",
+                }
+            author = rel_author
             latest_ver = (rel.get("tag_name") or "").strip() or None
             release_url = rel.get("html_url") or release_url
             notes = (rel.get("body") or "")[:400]
@@ -172,6 +222,8 @@ def check_github_update(repo=DEFAULT_REPO, branch=DEFAULT_BRANCH, timeout=8, rep
         "ok": ok,
         "repo": repo,
         "branch": branch,
+        "trusted_owner": ALLOWED_OWNER,
+        "author": author,
         "current_version": f"v{current_ver}",
         "latest_version": latest_ver or f"v{current_ver}",
         "local_commit": local["commit"],
@@ -194,6 +246,13 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
             "ok": False,
             "updated": False,
             "error": "Not a git repository — please clone with git or download latest release from GitHub",
+        }
+
+    if not is_trusted_remote(local.get("remote_url")):
+        return {
+            "ok": False,
+            "updated": False,
+            "error": f"Untrusted git remote: only {ALLOWED_OWNER} repository is allowed",
         }
 
     if local["dirty"]:
@@ -255,6 +314,7 @@ def print_status(repo_dir=None):
     """แสดงสถานะเวอร์ชันและ Git ของเครื่องปัจจุบัน"""
     info = get_local_git_info(repo_dir=repo_dir)
     print(f"\n  NE_Scan v{mac_ip_db.APP_VERSION} (DB: {mac_ip_db.DB_UPDATED})")
+    print(f"  Trusted   : {ALLOWED_OWNER} only")
     print("  " + "─" * 48)
     if info["is_git_repo"]:
         print(f"  Git Repo  : {info['repo_dir']}")
@@ -296,6 +356,7 @@ def main(argv=None):
 
     print(f"\n  Current : {info['current_version']} ({info['local_commit'] or 'non-git'})")
     print(f"  Latest  : {info['latest_version']} ({info['remote_commit'] or '-'})")
+    print(f"  Owner   : {ALLOWED_OWNER} (locked)")
     if info["update_available"]:
         print(f"  🆕 มีอัปเดตใหม่! ดูได้ที่: {info['release_url']}")
         print("  รัน: python3 main-all-os/updater.py --apply")

@@ -20,6 +20,7 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
+from mac_ip_db import APP_VERSION
 import socket
 import ssl
 import sys
@@ -410,7 +411,7 @@ def print_banner():
 ║      ███████║╚██████╗██║  ██║██║ ╚████║                         ║
 ║      ╚══════╝ ╚═════╝╚═╝  ╚═╝╚═╝  ╚═══╝                         ║
 ║                                                                  ║
-║           {Colors.YELLOW}Vulnerability Scanner v1.0{Colors.RED}                          ║
+║           {Colors.YELLOW}Vulnerability Scanner v{APP_VERSION}{Colors.RED}                        ║
 ║           {Colors.DIM}{Colors.WHITE}Scan · Detect · Report{Colors.RESET}{Colors.RED}{Colors.BOLD}                          ║
 ║                                                                  ║
 ╚══════════════════════════════════════════════════════════════════╝
