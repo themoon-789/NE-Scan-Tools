@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""
+NE_Scan — IP / MAC / OUI / Subnet Lookup Tool
+=============================================
+ค้นหาข้อมูล IP (IPv4/IPv6 + RFC/DNS/Cloud/Multicast),
+วิเคราะห์ MAC Address / OUI Vendor, คำนวณ Subnet (+ Cisco Wildcard Mask),
+และอัปเดตฐานข้อมูล IEEE OUI Cache แบบ Optional
+
+Usage:
+    python3 lookup_tool.py                     # Interactive mode
+    python3 lookup_tool.py 8.8.8.8             # IP classification
+    python3 lookup_tool.py 192.168.10.0/26     # Subnet calculator
+    python3 lookup_tool.py BC:24:11:01:02:03   # MAC / OUI lookup
+    python3 lookup_tool.py 0050.56ab.cdef      # Cisco dotted MAC format
+    python3 lookup_tool.py ubiquiti            # Search OUI by vendor
+    python3 lookup_tool.py --stats             # Show database statistics
+    python3 lookup_tool.py --update-oui        # Update IEEE OUI cache
+"""
+
+import argparse
+import ipaddress
+import re
+import sys
+
+from mac_ip_db import (
+    APP_VERSION,
+    DB_UPDATED,
+    OUI_CACHE_PATH,
+    analyze_mac,
+    calculate_subnet,
+    classify_ip,
+    get_db_stats,
+    normalize_mac,
+    search_oui_by_vendor,
+    update_oui_cache,
+)
+
+
+class Colors:
+    CYAN = "\033[96m"
+    GREEN = "\033[92m"
+    YELLOW = "\033[93m"
+    RED = "\033[91m"
+    BLUE = "\033[94m"
+    BOLD = "\033[1m"
+    DIM = "\033[2m"
+    RESET = "\033[0m"
+
+
+def detect_query_type(query):
+    """ระบุประเภทคำค้นอัตโนมัติ: cidr / ip / mac / vendor"""
+    text = (query or "").strip()
+    if "/" in text:
+        return "cidr"
+    try:
+        ipaddress.ip_address(text)
+        return "ip"
+    except ValueError:
+        pass
+    if normalize_mac(text) != "N/A":
+        return "mac"
+    if re.fullmatch(r"[0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}", text):
+        return "mac"
+    return "vendor"
+
+
+def print_db_stats():
+    """แสดงสถิติฐานข้อมูล OUI และ IP Ranges"""
+    stats = get_db_stats()
+    print(f"\n{Colors.CYAN}{Colors.BOLD}  📊 NE_Scan Database Statistics{Colors.RESET}")
+    print(f"  {Colors.CYAN}{'─' * 50}{Colors.RESET}")
+    print(f"  App Version       : {Colors.GREEN}v{stats['app_version']}{Colors.RESET}")
+    print(f"  DB Updated        : {Colors.GREEN}{stats['db_updated']}{Colors.RESET}")
+    print(f"  Built-in OUIs     : {Colors.BOLD}{stats['builtin_oui_count']:,}{Colors.RESET} ({stats['unique_vendors']} vendors)")
+    print(f"  Cached IEEE OUIs  : {Colors.BOLD}{stats['cached_oui_count']:,}{Colors.RESET}")
+    print(f"  Special IP Ranges : {Colors.BOLD}{stats['special_ip_ranges']}{Colors.RESET} (IPv4 + IPv6 IANA/RFC)")
+    print(f"  Known IP Services : {Colors.BOLD}{stats['known_ip_services']}{Colors.RESET} (DNS / Cloud / Multicast)")
+    print(f"  Cache File        : {Colors.DIM}{OUI_CACHE_PATH}{Colors.RESET}\n")
+
+
+def handle_query(query):
+    """ประมวลผลคำค้น (IP, CIDR, MAC/OUI, หรือชื่อ Vendor)"""
+    text = (query or "").strip()
+    if not text:
+        return
+
+    qtype = detect_query_type(text)
+
+    if qtype == "cidr":
+        info = calculate_subnet(text)
+        if not info["valid"]:
+            print(f"  {Colors.RED}❌ Invalid CIDR/Subnet: {text}{Colors.RESET}")
+            return
+        print(f"\n{Colors.CYAN}{Colors.BOLD}  🧮 Subnet Calculator: {info['network']}{Colors.RESET}")
+        print(f"  {Colors.CYAN}{'─' * 54}{Colors.RESET}")
+        print(f"  IP Version        : IPv{info['version']}")
+        print(f"  Input IP          : {Colors.GREEN}{info['ip']}{Colors.RESET}")
+        print(f"  Network Address   : {Colors.BOLD}{info['network']}{Colors.RESET}")
+        print(f"  Netmask           : {info['netmask']} (/{info['prefixlen']})")
+        print(f"  Wildcard Mask     : {Colors.YELLOW}{info['wildcard_mask']}{Colors.RESET}  {Colors.DIM}(Cisco ACL/OSPF){Colors.RESET}")
+        print(f"  Broadcast         : {info['broadcast']}")
+        print(f"  Usable Range      : {Colors.GREEN}{info['first_host']}{Colors.RESET} → {Colors.GREEN}{info['last_host']}{Colors.RESET}")
+        print(f"  Total / Usable    : {info['total_addresses']:,} / {Colors.BOLD}{info['usable_hosts']:,}{Colors.RESET}")
+        print(f"  Scope / RFC       : {info['scope']} ({info['rfc']})")
+        if info["service"]:
+            print(f"  Known Service     : {Colors.BLUE}{info['service']}{Colors.RESET}")
+        print()
+
+    elif qtype == "ip":
+        info = classify_ip(text)
+        if not info["valid"]:
+            print(f"  {Colors.RED}❌ Invalid IP: {text}{Colors.RESET}")
+            return
+        print(f"\n{Colors.CYAN}{Colors.BOLD}  🌐 IP Intelligence: {info['ip']}{Colors.RESET}")
+        print(f"  {Colors.CYAN}{'─' * 54}{Colors.RESET}")
+        print(f"  Version / Class   : IPv{info['version']} / Class {info['legacy_class']}")
+        print(f"  Scope             : {Colors.GREEN}{info['scope']}{Colors.RESET} ({info['rfc']})")
+        print(f"  Description       : {info['description']}")
+        if info["service"]:
+            print(f"  Service           : {Colors.YELLOW}{info['service']}{Colors.RESET} [{info['service_category']}]")
+        print(f"  Public / Bogon    : {'Yes' if info['is_public'] else 'No'} / {'Yes' if info['is_bogon'] else 'No'}")
+        print()
+
+    elif qtype == "mac":
+        padded = text
+        if re.fullmatch(r"[0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}", text):
+            padded = text.replace("-", ":") + ":00:00:00"
+        info = analyze_mac(padded)
+        if not info["valid"]:
+            print(f"  {Colors.RED}❌ Invalid MAC Address: {text}{Colors.RESET}")
+            return
+        print(f"\n{Colors.CYAN}{Colors.BOLD}  🏷️  MAC / OUI Analysis: {info['normalized']}{Colors.RESET}")
+        print(f"  {Colors.CYAN}{'─' * 54}{Colors.RESET}")
+        print(f"  OUI Prefix        : {Colors.BOLD}{info['oui']}{Colors.RESET}")
+        print(f"  Vendor            : {Colors.GREEN}{info['vendor']}{Colors.RESET}")
+        print(f"  Address Type      : {info['address_type']}")
+        print(f"  Cisco Format      : {Colors.YELLOW}{info['cisco_format']}{Colors.RESET}")
+        print(f"  Hyphen Format     : {info['hyphen_format']}")
+        print()
+
+    else:
+        matches, total = search_oui_by_vendor(text, limit=25)
+        if not matches:
+            print(f"\n  {Colors.YELLOW}⚠️  ไม่พบ OUI ที่ตรงกับ '{text}'{Colors.RESET}")
+            print(f"  {Colors.DIM}ลองรัน --update-oui เพื่อดาวน์โหลดฐานข้อมูล IEEE OUI ล่าสุด{Colors.RESET}\n")
+            return
+        print(f"\n{Colors.CYAN}{Colors.BOLD}  🔎 OUI Search '{text}' — พบ {total} รายการ{Colors.RESET}")
+        print(f"  {Colors.CYAN}{'─' * 54}{Colors.RESET}")
+        for prefix, vendor in matches:
+            print(f"  {Colors.YELLOW}{prefix:<12}{Colors.RESET}  {vendor}")
+        if total > len(matches):
+            print(f"  {Colors.DIM}... และอีก {total - len(matches)} รายการ{Colors.RESET}")
+        print()
+
+
+def run_update_oui():
+    """อัปเดตฐานข้อมูล IEEE OUI CSV Cache พร้อมจัดการข้อผิดพลาด"""
+    print(f"\n{Colors.CYAN}  ⬇️  กำลังดาวน์โหลดฐานข้อมูล IEEE OUI ล่าสุด...{Colors.RESET}")
+    try:
+        count, target = update_oui_cache()
+        print(f"  {Colors.GREEN}✅ อัปเดตสำเร็จ: {count:,} OUIs บันทึกที่ {target}{Colors.RESET}\n")
+        return 0
+    except Exception as e:
+        print(f"  {Colors.RED}❌ อัปเดตไม่สำเร็จ: {e}{Colors.RESET}\n")
+        return 1
+
+
+def interactive_loop():
+    """โหมดค้นหาแบบโต้ตอบ"""
+    print(f"\n{Colors.CYAN}{Colors.BOLD}  🔎 NE_Scan Lookup Tool v{APP_VERSION} (DB {DB_UPDATED}){Colors.RESET}")
+    print(f"  {Colors.DIM}พิมพ์ IP / CIDR / MAC / OUI / ชื่อ Vendor  |  'stats' = สถิติ  |  'update' = อัปเดต OUI  |  'q' = ออก{Colors.RESET}")
+    while True:
+        try:
+            query = input(f"\n  {Colors.BOLD}Lookup > {Colors.RESET}").strip()
+        except (KeyboardInterrupt, EOFError):
+            print()
+            break
+        low = query.lower()
+        if not query or low in ("q", "quit", "exit"):
+            break
+        if low == "stats":
+            print_db_stats()
+        elif low == "update":
+            run_update_oui()
+        else:
+            handle_query(query)
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(
+        description="NE_Scan IP / MAC / OUI / Subnet Lookup & OUI Cache Updater",
+    )
+    parser.add_argument("query", nargs="?", help="IP, CIDR, MAC/OUI หรือชื่อ Vendor")
+    parser.add_argument("--stats", action="store_true", help="แสดงสถิติฐานข้อมูล OUI/IP")
+    parser.add_argument("--update-oui", action="store_true", help="ดาวน์โหลด IEEE OUI CSV Cache ล่าสุด")
+    args = parser.parse_args(argv)
+
+    if args.stats:
+        print_db_stats()
+        return
+    if args.update_oui:
+        rc = run_update_oui()
+        if rc != 0:
+            sys.exit(rc)
+        return
+    if args.query:
+        handle_query(args.query)
+        return
+    interactive_loop()
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (KeyboardInterrupt, EOFError):
+        print()
+        sys.exit(0)

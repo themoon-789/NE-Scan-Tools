@@ -1,0 +1,45 @@
+#!/usr/bin/env python3
+"""
+NE_Scan — Shared path helpers (All-OS & standalone .app aware)
+- รองรับ env var `NE_SCAN_HOME` สำหรับกรณีรันจาก macOS .app ใน /Applications
+- ไฟล์ผลลัพธ์ (report/scan/map) จะถูกบันทึกลงโฟลเดอร์ output/ อัตโนมัติ
+- ไฟล์ input (CSV/JSON) ค้นหาจากโฟลเดอร์ปัจจุบัน, data/ และ output/
+"""
+
+import glob
+import os
+
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+
+
+def get_base_dir():
+    """คืนค่าโฟลเดอร์หลักสำหรับเก็บ data/ และ output/ (รองรับ NE_SCAN_HOME)"""
+    custom = os.environ.get("NE_SCAN_HOME", "").strip()
+    if custom:
+        return os.path.abspath(custom)
+    return SCRIPT_DIR
+
+
+OUTPUT_DIR = os.path.join(get_base_dir(), "output")
+DATA_DIR = os.path.join(get_base_dir(), "data")
+
+
+def out_path(filename):
+    """คืน path ภายใน output/ ถ้า filename ไม่ได้ระบุโฟลเดอร์มาเอง"""
+    if not filename or os.path.isabs(filename) or os.path.dirname(filename):
+        return filename
+    os.makedirs(OUTPUT_DIR, exist_ok=True)
+    return os.path.join(OUTPUT_DIR, filename)
+
+
+def find_inputs(*patterns):
+    """ค้นหาไฟล์ตาม pattern ใน cwd, data/ และ output/ (ไม่ซ้ำ, เรียงตามชื่อ)"""
+    seen, results = set(), []
+    for base in (os.getcwd(), DATA_DIR, OUTPUT_DIR):
+        for pat in patterns:
+            for f in glob.glob(os.path.join(base, pat)):
+                key = os.path.abspath(f)
+                if key not in seen:
+                    seen.add(key)
+                    results.append(os.path.relpath(f))
+    return sorted(results)

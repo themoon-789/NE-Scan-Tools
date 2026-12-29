@@ -1,0 +1,93 @@
+# NE_Scan — All-OS Network Security Toolkit (v2.5.0)
+
+> ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรเท่านั้น
+
+ชุดเครื่องมือตรวจสอบและวิเคราะห์ความปลอดภัยเครือข่ายแบบ **All-in-One (Pure Python Standard Library — Zero External Dependencies)** ใช้งานได้ครบทั้ง **macOS**, **Windows 10/11** และ **Linux** มาพร้อมทั้ง **Offline Desktop Web UI**, **Interactive Terminal CLI** และระบบ **อัปเดตผ่าน Git / GitHub ในตัว**
+
+---
+
+## 📁 โครงสร้างโฟลเดอร์ (Repository Layout)
+
+```text
+NE_Scan/
+├── README.md          ← หน้าหลักนี้ (ภาพรวมและทางลัดทุก OS)
+├── main-all-os/       ← โค้ดหลัก All-OS ครบชุด (CLI, Offline Web UI, DB, Cisco/SCP, Tests, Docs)
+├── mac-os/            ← ตัวสร้างและเปิดโปรแกรมสำหรับ macOS (NE_Scan.app, .command, install_mac.sh)
+└── windows/           ← ตัวเปิดและติดตั้งสำหรับ Windows 10/11 (.bat, .vbs, install_windows.ps1)
+```
+
+> `mac-os/` และ `windows/` เรียกใช้โค้ดหลักจาก `../main-all-os/` ร่วมกัน ไม่มีโค้ดซ้ำซ้อน
+
+---
+
+## 🚀 เริ่มต้นใช้งานแยกตามระบบปฏิบัติการ (Quick Start)
+
+| ระบบปฏิบัติการ | คู่มือ | วิธีเปิดใช้งาน |
+|---|---|---|
+| **macOS** | [mac-os/README.md](mac-os/README.md) | รัน `python3 mac-os/build_mac_app.py` → ดับเบิลคลิก `mac-os/NE_Scan.app` หรือ `./mac-os/install_mac.sh` |
+| **Windows 10/11** | [windows/README.md](windows/README.md) | ดับเบิลคลิก `windows\launch_windows.bat` หรือ `windows\launch_gui_windows.vbs` (รัน `install_windows.ps1` เพื่อสร้าง shortcut) |
+| **Linux** | [main-all-os/README.md](main-all-os/README.md) | รัน `./main-all-os/launchers/launch_linux.sh` หรือ `python3 main-all-os/app_launcher.py` |
+| **CLI ทุก OS** | [main-all-os/docs/USER_GUIDE.md](main-all-os/docs/USER_GUIDE.md) | `python3 main-all-os/main.py` หรือ `python3 main-all-os/app_launcher.py --cli` |
+
+---
+
+## 🛠️ เครื่องมือที่รวมอยู่ (Tools Included)
+
+| # | เครื่องมือ | ไฟล์ (`main-all-os/`) | ความสามารถ |
+|---|---|---|---|
+| — | 🖥️ Desktop Web UI | `ne_scan_gui.py` | หน้า Dashboard แบบ Offline (`127.0.0.1` + CSRF token) |
+| 1 | 🌐 Network Scanner | `network_scanner.py` | ค้นหา IP / MAC / Vendor / Device Type / OS |
+| 2 | 🔍 Port Scanner | `port_scanner.py` | สแกน TCP & UDP + Service / Banner (รวมพอร์ตยุคใหม่ `Proxmox`, `Ollama`, `Tailscale`, `WireGuard`) |
+| 3 | 🛡️ Vulnerability Scan | `vuln_scanner.py` | Default Creds, Headers, SSL/TLS, RTSP, CVEs (Hikvision, Dahua, Cisco IOS XE, FortiOS, OpenSSH, Apache) |
+| 4 | 🛜 Network Device Audit | `net_device_audit.py` | ตรวจ Router / Switch / Firewall |
+| 5 | 🪟 Windows Audit | `windows_audit.py` | ตรวจ Windows Hardening |
+| 6 | ⚡ Quick Full Scan | `main.py` | สแกน Port + Vuln ต่อเป้าหมายเดียว |
+| 7 | 📊 Subnet Full Scan | `main.py` | สแกนทั้ง Subnet พร้อมสรุป Vendor และพอร์ตเสี่ยง |
+| 8 | 🔭 Continuous Monitor | `monitor.py` | เฝ้าระวังอุปกรณ์เข้า/ออกแบบ Real-time (พร้อม Vendor) |
+| 9 | 📄 HTML Report | `report_generator.py` | แปลงไฟล์ JSON เป็นรายงาน HTML Dashboard |
+| A | 📡 Broadcast Monitor | `bcast_simple.py` / `broadcast_monitor.py` | ตรวจจับ Broadcast Storm / ARP Flood |
+| B | 🗺️ Network Map | `network_mapper.py` | แผนผังเครือข่าย ASCII / Interactive HTML5 / Mermaid |
+| C | 🖧 Cisco IOS Toolkit | `extras/CiscoIOS_v0.6/main.py` | จัดการ Cisco IOS/IOS-XE (Baseline, Upgrade, ACL, Monitor) |
+| D | 📦 SCP/SFTP Server | `extras/siraspaces/scp_server.py` | เซิร์ฟเวอร์ SCP/SFTP สำหรับ Cisco IOS/IOS-XE/NX-OS |
+| E | 🔎 IP/MAC/Subnet Lookup | `lookup_tool.py` | ฐานข้อมูลกลาง `mac_ip_db.py` (2,040 OUI / 69 vendors, IPv4/IPv6 RFC, Cisco Wildcard Mask, `--update-oui`) |
+| F | 🔒 Security Monitor | `security_monitor.py` | ตรวจ Webcam/Mic & Failed Logon (Windows) |
+| U | 🔄 App Updater | `updater.py` | ตรวจสอบและอัปเดตแอปผ่าน Git/GitHub (`--check` / `--apply` / `--status`) |
+
+---
+
+## 📦 Optional Dependencies (เฉพาะเครื่องมือเสริมใน `extras/`)
+
+Core ทั้งหมดทำงานได้ทันทีโดย**ไม่ต้องติดตั้ง package เพิ่ม** — หากต้องการใช้งาน Cisco Toolkit หรือ SCP/SFTP Server จริง ให้ติดตั้งเพิ่มเติม:
+
+```bash
+pip install -r main-all-os/extras/CiscoIOS_v0.6/requirements.txt
+pip install -r main-all-os/extras/siraspaces/requirements.txt
+```
+
+---
+
+## 🔐 ความปลอดภัยของไฟล์ (.gitignore)
+
+ไฟล์สำคัญและไฟล์ผลลัพธ์จะถูกกันไม่ให้ commit อัตโนมัติ ได้แก่ `credential.json`, `**/credential.json`, `*.pem`, `*.log`, `*.json`, `*.csv`, `logs/`, `session-logs/`, `baseline/`, `output/`, `NE_Scan.app/`, `*.dmg` และ `*.zip`
+
+---
+
+## 🧪 การทดสอบ (Mocked Unit Tests & Coverage)
+
+```bash
+cd main-all-os
+python3 -m unittest discover -s tests -p "test_*.py" -v
+python3 tests/verify_coverage.py
+```
+
+เทสต์ทั้งหมดใช้ mock จึงไม่มีการสแกนหรือเชื่อมต่ออุปกรณ์จริง
+
+---
+
+## 📚 เอกสารเพิ่มเติม
+
+- [main-all-os/docs/USER_GUIDE.md](main-all-os/docs/USER_GUIDE.md) — คู่มือการใช้งานฉบับเต็ม
+- [main-all-os/docs/UPDATE_GUIDE.md](main-all-os/docs/UPDATE_GUIDE.md) — คู่มือการอัปเดตแอป การเชื่อมต่อ Git และการออก Release
+- [main-all-os/docs/ROADMAP_v3.md](main-all-os/docs/ROADMAP_v3.md) — แผนพัฒนา NE_Scan v3.0
+- [mac-os/README.md](mac-os/README.md) — คู่มือสำหรับ macOS
+- [windows/README.md](windows/README.md) — คู่มือสำหรับ Windows 10/11

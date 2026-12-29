@@ -1,0 +1,18 @@
+# SSH and Network Communication
+paramiko>=3.4.0
+# Rich CLI Interface and Text Formatting
+rich>=13.7.0
+# Interactive Prompts and Menus
+pytimedinput>=2.0.0
+questionary>=2.0.1
+# PING
+ping3>=4.0.4
+
+
+# Note: The following are built-in Python modules and don't need to be installed:
+# - os, sys, path, system, shutil
+# - threading, time, datetime, sleep
+# - socket, re, subprocess, math
+# - zipfile (for tech support data compression)
+# - json, csv (for data handling)
+# - ftplib (for FTP operations)
