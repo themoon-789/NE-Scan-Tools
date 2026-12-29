@@ -7,7 +7,7 @@ import io
 import sys
 import types
 import unittest
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 from unittest.mock import MagicMock, patch
 
 from tests.cisco_test_helpers import (
@@ -131,68 +131,70 @@ class TestCiscoMain(unittest.TestCase):
 
     def test_main_all_menu_categories_and_subpaths(self):
         with isolated_cisco_env([cisco_main]) as (_, common, _):
-            with patch.object(cisco_main, "check_dependencies", return_value=True), patch.object(
-                common, "get_header"
-            ), patch.object(common, "get_device_ip"), patch.object(
-                common, "rprint"
-            ), patch.object(builtins, "input", return_value=""), patch.object(
-                cisco_main.menu,
-                "main_menu",
-                side_effect=[
-                    "About",
-                    "Help (Guide Menus)",
-                    "Devices",
-                    "Configuration",
-                    "Software Maintenance",
-                    "File Utilities",
-                    "Monitoring",
-                    "Support Utilities",
-                    "Setting",
-                    "Quit",
-                ],
-            ), patch.object(
-                cisco_main.menu,
-                "devices_menu",
-                side_effect=["Display Software (Release, Bootvar, Mode, ROM, etc..)", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "configuration_menu",
-                side_effect=["Collect Baseline", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "software_menu",
-                side_effect=["Install", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "file_menu",
-                side_effect=["Upload file", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "monitoring_menu",
-                side_effect=["ICMP", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "support_menu",
-                side_effect=["Check Routing", "Return to main menu"],
-            ), patch.object(
-                cisco_main.menu,
-                "setting_menu",
-                side_effect=["SSH confiure"],
-            ), patch.object(
-                common, "actionConfirm", return_value=True
-            ), patch.object(
-                cisco_main.task, "devices_execute"
-            ) as m_dev, patch.object(
-                cisco_main.task, "configuration_execute"
-            ) as m_cfg, patch.object(
-                cisco_main.task, "software_execute"
-            ) as m_sw, patch.object(
-                cisco_main.task, "file_execute"
-            ) as m_file, patch.object(
-                cisco_main.task, "monitoring_execute"
-            ) as m_mon, patch.object(
-                cisco_main.task, "support_execute"
-            ) as m_sup:
+            with ExitStack() as stack:
+                stack.enter_context(patch.object(cisco_main, "check_dependencies", return_value=True))
+                stack.enter_context(patch.object(common, "get_header"))
+                stack.enter_context(patch.object(common, "get_device_ip"))
+                stack.enter_context(patch.object(common, "rprint"))
+                stack.enter_context(patch.object(builtins, "input", return_value=""))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "main_menu",
+                    side_effect=[
+                        "About",
+                        "Help (Guide Menus)",
+                        "Devices",
+                        "Configuration",
+                        "Software Maintenance",
+                        "File Utilities",
+                        "Monitoring",
+                        "Support Utilities",
+                        "Setting",
+                        "Quit",
+                    ],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "devices_menu",
+                    side_effect=["Display Software (Release, Bootvar, Mode, ROM, etc..)", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "configuration_menu",
+                    side_effect=["Collect Baseline", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "software_menu",
+                    side_effect=["Install", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "file_menu",
+                    side_effect=["Upload file", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "monitoring_menu",
+                    side_effect=["ICMP", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "support_menu",
+                    side_effect=["Check Routing", "Return to main menu"],
+                ))
+                stack.enter_context(patch.object(
+                    cisco_main.menu,
+                    "setting_menu",
+                    side_effect=["SSH confiure"],
+                ))
+                stack.enter_context(patch.object(common, "actionConfirm", return_value=True))
+                m_dev = stack.enter_context(patch.object(cisco_main.task, "devices_execute"))
+                m_cfg = stack.enter_context(patch.object(cisco_main.task, "configuration_execute"))
+                m_sw = stack.enter_context(patch.object(cisco_main.task, "software_execute"))
+                m_file = stack.enter_context(patch.object(cisco_main.task, "file_execute"))
+                m_mon = stack.enter_context(patch.object(cisco_main.task, "monitoring_execute"))
+                m_sup = stack.enter_context(patch.object(cisco_main.task, "support_execute"))
                 cisco_main.main()
 
             m_dev.assert_called_once()

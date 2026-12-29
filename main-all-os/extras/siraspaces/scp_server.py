@@ -394,9 +394,9 @@ class SimpleSFTPServer(_SFTPServerBase):
         if paramiko is not None:
             _ensure_paramiko_bases()
         if object in SimpleSFTPServer.__bases__:
-            super().__init__()
+            super(self.__class__, self).__init__()
         else:
-            super().__init__(server, *args, **kwargs)
+            super(self.__class__, self).__init__(server, *args, **kwargs)
         self.root = ensure_root_dir(SERVER_PATH)
 
     def _realpath(self, path: str):
@@ -480,7 +480,7 @@ class CiscoSSHServer(_SSHServerBase):
     """
 
     def __init__(self):
-        super().__init__()
+        super(self.__class__, self).__init__()
         self.scp = SCPHandler(SERVER_PATH)
 
     def check_channel_request(self, kind, chanid):
