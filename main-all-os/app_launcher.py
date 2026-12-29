@@ -2,7 +2,7 @@
 """
 NE_Scan — Unified All-OS Application Launcher
 =============================================
-จุดเริ่มต้นเดียวสำหรับ macOS (.app), Windows (.bat/.vbs) และ Linux (.sh/.desktop)
+จุดเริ่มต้นเดียวสำหรับ macOS (.app), Windows (.exe/.bat/.vbs) และ Linux (.sh/.desktop)
 
 Usage:
     python3 app_launcher.py                    # เปิด Desktop Web UI (ค่าเริ่มต้น)
@@ -13,14 +13,42 @@ Usage:
 """
 
 import argparse
+import os
+import runpy
 import sys
 
 import mac_ip_db
 import main as ne_main
+import ne_paths
 import ne_scan_gui
+import ne_version
+
+
+def _run_bundled_module(module_relpath, extra_args=None):
+    """รันสคริปต์ย่อยภายใน bundle (ใช้เมื่อรันจาก PyInstaller .exe)"""
+    bundle_dir = os.path.abspath(ne_paths.get_bundle_dir())
+    script_path = os.path.abspath(os.path.join(bundle_dir, module_relpath))
+    if not (script_path == bundle_dir or script_path.startswith(bundle_dir + os.sep)):
+        raise ValueError(f"Unsafe module path: {module_relpath}")
+    if not os.path.isfile(script_path):
+        raise FileNotFoundError(f"Bundled script not found: {module_relpath}")
+    script_parent = os.path.dirname(script_path)
+    if script_parent not in sys.path:
+        sys.path.insert(0, script_parent)
+    saved_argv = sys.argv
+    sys.argv = [script_path, *(extra_args or [])]
+    try:
+        runpy.run_path(script_path, run_name="__main__")
+    finally:
+        sys.argv = saved_argv
 
 
 def main(argv=None):
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    if len(raw_argv) >= 2 and raw_argv[0] == "--run-module":
+        _run_bundled_module(raw_argv[1], raw_argv[2:])
+        return
+
     parser = argparse.ArgumentParser(
         description="NE_Scan All-OS Application Launcher (macOS / Windows / Linux)"
     )
@@ -28,11 +56,11 @@ def main(argv=None):
     parser.add_argument("--port", type=int, default=8765, help="พอร์ตสำหรับ Desktop Web UI (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="ไม่ต้องเปิด Web Browser อัตโนมัติ")
     parser.add_argument("-V", "--version", action="store_true", help="แสดงเวอร์ชันโปรแกรม")
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
 
     if args.version:
         print(
-            f"NE_Scan v{mac_ip_db.APP_VERSION} "
+            f"NE_Scan {ne_version.format_version_banner()} "
             f"(All-OS Edition — macOS / Windows / Linux · DB: {mac_ip_db.DB_UPDATED})"
         )
         return

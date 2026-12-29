@@ -1,6 +1,8 @@
 """Mocked unit tests for ne_scan_gui.py (100% function coverage)."""
 
 import json
+import os
+import sys
 import threading
 import time
 import unittest
@@ -29,14 +31,24 @@ class TestNeScanGui(unittest.TestCase):
         with mock.patch("ne_scan_gui.socket.socket", side_effect=OSError("busy")):
             self.assertEqual(gui.find_available_port("127.0.0.1", preferred=9999), 9999)
 
-        with mock.patch("ne_scan_gui.ne_main.get_local_subnet_hint", return_value=("192.168.1.50", "192.168.1.0/24", "Private (RFC 1918)")):
+        with mock.patch("ne_scan_gui.ne_main.get_local_subnet_hint", return_value=("192.168.1.50", "192.168.1.0/24", "Private (RFC 1918)")), \
+             mock.patch("ne_scan_gui.updater.load_update_channel", return_value="stable"):
             st = gui.get_system_status(active_jobs=1)
             self.assertEqual(st["local_ip"], "192.168.1.50")
             self.assertEqual(st["active_jobs"], 1)
+            self.assertEqual(st["update_channel"], "stable")
 
-        html = gui.build_dashboard_html("tok123")
-        self.assertIn("tok123", html)
-        self.assertIn("NE_Scan", html)
+        with mock.patch("ne_scan_gui.updater.load_update_channel", return_value="stable"):
+            html = gui.build_dashboard_html("tok123")
+            self.assertIn("tok123", html)
+            self.assertIn("NE_Scan", html)
+            self.assertIn("betaConfirmBox", html)
+
+        with mock.patch("ne_scan_gui.ne_version.__version__", "2.7.0-beta.2026123001"), \
+             mock.patch("ne_scan_gui.updater.load_update_channel", return_value="beta"):
+            html_beta = gui.build_dashboard_html("tokbeta")
+            self.assertIn("NE_Scan BETA", html_beta)
+            self.assertIn('class="badge-beta">BETA<', html_beta)
 
         self.assertFalse(gui.perform_lookup("")["ok"])
         self.assertEqual(gui.perform_lookup("192.168.1.0/24")["type"], "cidr")
@@ -82,6 +94,11 @@ class TestNeScanGui(unittest.TestCase):
         with mock.patch("ne_scan_gui.platform.system", return_value="Linux"), \
              mock.patch("ne_scan_gui.shutil.which", return_value=None):
             self.assertFalse(gui.open_in_terminal("main")["ok"])
+        with mock.patch.object(sys, "frozen", True, create=True), \
+             mock.patch("ne_scan_gui.platform.system", return_value="Windows"), \
+             mock.patch("ne_scan_gui.subprocess.Popen") as m_pop:
+            self.assertTrue(gui.open_in_terminal("main")["ok"])
+            self.assertIn("--run-module", m_pop.call_args[0][0])
 
     def test_job_manager_and_tasks(self):
         jm = gui.JobManager()
@@ -145,6 +162,9 @@ class TestNeScanGui(unittest.TestCase):
 
                 with mock.patch("ne_scan_gui.updater.apply_git_update", return_value={"ok": True, "message": "ok"}):
                     self.assertTrue(gui._run_update_apply_task()["ok"])
+
+                with mock.patch("ne_scan_gui.updater.save_update_channel", return_value=("beta", "/tmp/cfg.json")):
+                    self.assertEqual(gui._run_set_update_channel_task("beta")["update_channel"], "beta")
             finally:
                 ne_paths.OUTPUT_DIR, ne_paths.DATA_DIR = saved
 
@@ -190,7 +210,7 @@ class TestNeScanGui(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 403)
 
                 # Validation 400 checks
-                for bad_path in ("/api/scan/network", "/api/scan/port", "/api/scan/vuln", "/api/map"):
+                for bad_path in ("/api/scan/network", "/api/scan/port", "/api/scan/vuln", "/api/map", "/api/update/channel"):
                     with self.assertRaises(urllib.error.HTTPError) as cm:
                         post(bad_path, {})
                     self.assertEqual(cm.exception.code, 400)
@@ -202,6 +222,7 @@ class TestNeScanGui(unittest.TestCase):
                      mock.patch("ne_scan_gui._run_map_task", return_value={"node_count": 0}), \
                      mock.patch("ne_scan_gui._run_update_oui_task", return_value={"count": 0}), \
                      mock.patch("ne_scan_gui._run_update_apply_task", return_value={"ok": True, "message": "ok"}), \
+                     mock.patch("ne_scan_gui._run_set_update_channel_task", return_value={"ok": True, "update_channel": "beta"}), \
                      mock.patch("ne_scan_gui.open_in_terminal", return_value={"ok": True}):
                     for p, b in (
                         ("/api/scan/network", {"target": "192.168.1.1"}),
@@ -218,6 +239,7 @@ class TestNeScanGui(unittest.TestCase):
                         self.assertEqual(job_json["status"], "done")
 
                     self.assertTrue(post("/api/open-terminal", {"tool": "main"})["ok"])
+                    self.assertEqual(post("/api/update/channel", {"channel": "beta"})["update_channel"], "beta")
 
                 with self.assertRaises(urllib.error.HTTPError) as cm:
                     post("/api/nope", {})

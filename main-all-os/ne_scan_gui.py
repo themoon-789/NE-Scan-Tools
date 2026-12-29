@@ -34,6 +34,7 @@ import lookup_tool
 import mac_ip_db
 import main as ne_main
 import ne_paths
+import ne_version
 import network_mapper
 import network_scanner
 import port_scanner
@@ -71,8 +72,11 @@ def get_system_status(active_jobs=0):
     local_ip, default_subnet, ip_scope = ne_main.get_local_subnet_hint()
     stats = mac_ip_db.get_db_stats()
     return {
-        "app_name": mac_ip_db.APP_NAME,
-        "app_version": mac_ip_db.APP_VERSION,
+        "app_name": ne_version.APP_NAME,
+        "app_version": ne_version.__version__,
+        "is_beta": ne_version.is_beta(),
+        "app_channel": ne_version.CHANNEL,
+        "update_channel": updater.load_update_channel(),
         "db_updated": mac_ip_db.DB_UPDATED,
         "os": f"{platform.system()} {platform.release()}",
         "hostname": socket.gethostname(),
@@ -188,20 +192,22 @@ def open_in_terminal(tool_key, use_sudo=False):
         return {"ok": False, "error": f"Unknown tool: {tool_key}"}
 
     rel_script, default_sudo, title = spec
-    script_path = os.path.join(ne_paths.SCRIPT_DIR, rel_script)
+    bundle_dir = ne_paths.get_bundle_dir()
+    script_path = os.path.join(bundle_dir, rel_script)
     if not os.path.exists(script_path):
         return {"ok": False, "error": f"Script not found: {rel_script}"}
 
     want_sudo = bool(use_sudo or default_sudo)
     system = platform.system().lower()
     py_exe = sys.executable
+    is_frozen = bool(getattr(sys, "frozen", False))
+    launch_args = ["--run-module", rel_script] if is_frozen else [script_path]
+    work_cwd = ne_paths.get_base_dir() if is_frozen else ne_paths.SCRIPT_DIR
 
     if system == "darwin":
         sudo_prefix = "sudo " if want_sudo else ""
-        shell_cmd = (
-            f"cd {json.dumps(ne_paths.SCRIPT_DIR)} && "
-            f"{sudo_prefix}{json.dumps(py_exe)} {json.dumps(script_path)}"
-        )
+        arg_str = " ".join(json.dumps(p) for p in launch_args)
+        shell_cmd = f"cd {json.dumps(work_cwd)} && {sudo_prefix}{json.dumps(py_exe)} {arg_str}"
         osa_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
         subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{osa_cmd}"',
                           "-e", 'tell application "Terminal" to activate'])
@@ -209,13 +215,13 @@ def open_in_terminal(tool_key, use_sudo=False):
 
     if system == "windows":
         subprocess.Popen(
-            ["cmd", "/c", "start", title, "cmd", "/k", py_exe, script_path],
-            cwd=ne_paths.SCRIPT_DIR,
+            ["cmd", "/c", "start", title, "cmd", "/k", py_exe, *launch_args],
+            cwd=work_cwd,
         )
         return {"ok": True, "tool": tool_key, "title": title, "os": "Windows"}
 
     # Linux
-    prefix = ["sudo", py_exe, script_path] if want_sudo else [py_exe, script_path]
+    prefix = ["sudo", py_exe, *launch_args] if want_sudo else [py_exe, *launch_args]
     cmd_str = " ".join(json.dumps(p) for p in prefix) + "; echo; read -p 'Press Enter to close...'"
     for term_cmd in (
         ["x-terminal-emulator", "-e", "bash", "-c", cmd_str],
@@ -224,7 +230,7 @@ def open_in_terminal(tool_key, use_sudo=False):
         ["xterm", "-e", "bash", "-c", cmd_str],
     ):
         if shutil.which(term_cmd[0]):
-            subprocess.Popen(term_cmd, cwd=ne_paths.SCRIPT_DIR)
+            subprocess.Popen(term_cmd, cwd=work_cwd)
             return {"ok": True, "tool": tool_key, "title": title, "os": "Linux"}
 
     return {"ok": False, "error": "No supported terminal emulator found"}
@@ -380,16 +386,25 @@ def _run_update_apply_task():
     return updater.apply_git_update()
 
 
+def _run_set_update_channel_task(channel):
+    saved_ch, _ = updater.save_update_channel(channel)
+    return {"ok": True, "update_channel": saved_ch}
+
+
 def build_dashboard_html(token):
     """สร้างหน้า Offline Desktop Web Dashboard (HTML5/CSS/JS ในไฟล์เดียว)"""
-    ver = mac_ip_db.APP_VERSION
+    ver = ne_version.__version__
     db_date = mac_ip_db.DB_UPDATED
+    is_beta_build = ne_version.is_beta()
+    app_title = ne_version.display_app_name()
+    beta_pill = ' <span class="badge-beta">BETA</span>' if is_beta_build else ""
+    init_channel = updater.load_update_channel()
     return f"""<!DOCTYPE html>
 <html lang="th">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>NE_Scan v{ver} — All-OS Security Toolkit</title>
+<title>{app_title} v{ver} — All-OS Security Toolkit</title>
 <style>
   :root {{
     --bg: #0b1220; --panel: #111b2e; --panel2: #17233b; --border: #243554;
@@ -438,6 +453,17 @@ def build_dashboard_html(token):
   .b-high {{ background:rgba(251,191,36,.2); color:var(--yellow); }}
   .b-med {{ background:rgba(167,139,250,.2); color:var(--purple); }}
   .b-ok {{ background:rgba(52,211,153,.2); color:var(--green); }}
+  .badge-beta {{ display:inline-block; padding:2px 7px; border-radius:6px; font-size:11px; font-weight:700;
+                 background:rgba(251,191,36,.2); color:var(--yellow); border:1px solid rgba(251,191,36,.5);
+                 vertical-align:middle; letter-spacing:.5px; }}
+  .chan-group {{ display:inline-flex; gap:6px; background:var(--panel2); border:1px solid var(--border);
+                 padding:4px; border-radius:10px; align-items:center; }}
+  .chan-btn {{ background:transparent; color:var(--muted); border:none; padding:6px 12px; border-radius:7px;
+               cursor:pointer; font-size:12.5px; font-weight:600; }}
+  .chan-btn.active {{ background:rgba(56,189,248,.18); color:var(--accent); }}
+  .chan-btn.active.beta {{ background:rgba(251,191,36,.2); color:var(--yellow); }}
+  .confirm-box {{ background:rgba(251,191,36,.08); border:1px solid rgba(251,191,36,.45); border-radius:10px;
+                  padding:12px; margin:10px 0; font-size:13px; }}
   .status-msg {{ font-size:13px; color:var(--accent); margin:8px 0; min-height:20px; }}
   .term-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:12px; }}
   .term-card {{ background:var(--panel); border:1px solid var(--border); border-radius:12px; padding:14px;
@@ -451,7 +477,7 @@ def build_dashboard_html(token):
 <body>
 <aside>
   <div class="brand">
-    <h1>NE_Scan</h1>
+    <h1>NE_Scan{beta_pill}</h1>
     <span>v{ver} · All-OS · DB {db_date}</span>
   </div>
   <nav>
@@ -471,7 +497,7 @@ def build_dashboard_html(token):
 
 <main>
   <section id="tab-dash" class="tab active">
-    <h2>ภาพรวมระบบ NE_Scan</h2>
+    <h2>ภาพรวมระบบ {app_title}{beta_pill}</h2>
     <p class="sub">All-OS Offline Desktop UI — macOS · Windows · Linux (Pure Python Standard Library)</p>
     <div class="grid" id="statusCards"></div>
     <div class="card">
@@ -487,8 +513,21 @@ def build_dashboard_html(token):
     <div class="card" style="margin-top:14px">
       <div class="stat-label" style="margin-bottom:10px">🔄 App Update (Git / GitHub)</div>
       <div class="row">
+        <span style="font-size:13px;color:var(--muted)">ช่องอัปเดต:</span>
+        <div class="chan-group">
+          <button id="btnChanStable" class="chan-btn" onclick="requestChannelSwitch('stable')">Stable (แนะนำ)</button>
+          <button id="btnChanBeta" class="chan-btn" onclick="requestChannelSwitch('beta')">Beta (Pre-release)</button>
+        </div>
         <button class="btn sec" onclick="checkAppUpdate()">ตรวจสอบอัปเดต (Check)</button>
         <button class="btn" onclick="applyAppUpdate()">อัปเดตทันที (Git Pull + Rebuild App)</button>
+      </div>
+      <div id="betaConfirmBox" class="confirm-box" style="display:none">
+        <b>⚠️ ยืนยันการเปลี่ยนเป็นช่อง Beta (Pre-release)</b><br>
+        <span style="color:var(--muted);font-size:12.5px">เวอร์ชัน Beta มีไว้สำหรับทดสอบฟีเจอร์ใหม่ล่วงหน้า อาจยังไม่เสถียรและไฟล์ยังไม่ได้รับ Code Signing</span>
+        <div class="row" style="margin-top:8px;margin-bottom:0">
+          <button class="btn" onclick="confirmSwitchBeta()">ยืนยันเปลี่ยนเป็น Beta</button>
+          <button class="btn sec" onclick="cancelSwitchBeta()">ยกเลิก</button>
+        </div>
       </div>
       <div class="status-msg" id="updateMsg"></div>
     </div>
@@ -658,6 +697,7 @@ async function loadStatus() {{
     <div class="card"><div class="stat-label">IP Intelligence</div><div class="stat-val">${{s.special_ip_ranges + s.known_ip_services}}</div><div class="stat-sub">${{s.special_ip_ranges}} RFC · ${{s.known_ip_services}} services</div></div>
   `;
   document.getElementById("dashHint").textContent = "Output folder: " + s.output_dir;
+  renderChannelSwitch(s.update_channel || "stable");
   if (!document.getElementById("netTarget").value) document.getElementById("netTarget").value = s.default_subnet;
   if (!document.getElementById("mapTarget").value) document.getElementById("mapTarget").value = s.default_subnet;
 }}
@@ -794,16 +834,54 @@ async function loadReports() {{
   document.getElementById("reportsList").innerHTML = `<table><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Modified</th></tr></thead><tbody>${{rows || '<tr><td colspan="4">ยังไม่มีไฟล์ผลลัพธ์</td></tr>'}}</tbody></table>`;
 }}
 
+let currentUpdateChannel = {json.dumps(init_channel)};
+
+function renderChannelSwitch(ch) {{
+  currentUpdateChannel = ch === "beta" ? "beta" : "stable";
+  document.getElementById("btnChanStable").className = "chan-btn" + (currentUpdateChannel === "stable" ? " active" : "");
+  document.getElementById("btnChanBeta").className = "chan-btn" + (currentUpdateChannel === "beta" ? " active beta" : "");
+}}
+
+function requestChannelSwitch(target) {{
+  if (target === currentUpdateChannel) return;
+  if (target === "beta") {{
+    document.getElementById("betaConfirmBox").style.display = "block";
+    return;
+  }}
+  document.getElementById("betaConfirmBox").style.display = "none";
+  setUpdateChannel("stable");
+}}
+
+function confirmSwitchBeta() {{
+  document.getElementById("betaConfirmBox").style.display = "none";
+  setUpdateChannel("beta");
+}}
+
+function cancelSwitchBeta() {{
+  document.getElementById("betaConfirmBox").style.display = "none";
+}}
+
+async function setUpdateChannel(channel) {{
+  const msg = document.getElementById("updateMsg");
+  const resp = await apiPost("/api/update/channel", {{ channel }});
+  if (!resp.ok) {{ msg.textContent = "❌ " + (resp.error || "Failed to update channel"); return; }}
+  renderChannelSwitch(resp.update_channel);
+  msg.textContent = "✅ เปลี่ยนช่องรับอัปเดตเป็น " + (resp.update_channel === "beta" ? "Beta (Pre-release)" : "Stable");
+  await checkAppUpdate();
+}}
+
 async function checkAppUpdate() {{
   const msg = document.getElementById("updateMsg");
   msg.textContent = "⏳ กำลังตรวจสอบอัปเดตจาก GitHub...";
   const res = await fetch("/api/update/check");
   const d = await res.json();
   if (!d.ok) {{ msg.textContent = "❌ " + (d.error || "Check failed"); return; }}
+  const chTag = "[" + esc(d.channel || currentUpdateChannel) + "]";
+  const preTag = d.is_prerelease ? ' <span class="badge-beta">BETA</span>' : "";
   if (d.update_available) {{
-    msg.innerHTML = "🆕 มีอัปเดตใหม่: <b>" + esc(d.latest_version) + "</b> (" + esc(d.remote_commit || "-") + ") — ปัจจุบัน " + esc(d.current_version) + " (" + esc(d.local_commit || "non-git") + ")";
+    msg.innerHTML = "🆕 มีอัปเดตใหม่ " + chTag + ": <b>" + esc(d.latest_version) + "</b>" + preTag + " (" + esc(d.remote_commit || "-") + ") — ปัจจุบัน " + esc(d.current_version) + " (" + esc(d.local_commit || "non-git") + ")";
   }} else {{
-    msg.textContent = "✅ เวอร์ชันล่าสุดแล้ว: " + d.current_version + (d.local_commit ? " (" + d.local_commit + ")" : "");
+    msg.innerHTML = "✅ เวอร์ชันล่าสุดแล้ว " + chTag + ": " + esc(d.current_version) + (d.local_commit ? " (" + esc(d.local_commit) + ")" : "");
   }}
 }}
 
@@ -972,6 +1050,14 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                 self._send_json(200, {"ok": True, "job_id": jid})
                 return
 
+            if path == "/api/update/channel":
+                channel = str(body.get("channel", "")).strip().lower()
+                if channel not in updater.VALID_CHANNELS:
+                    self._send_json(400, {"ok": False, "error": "Invalid channel (must be stable or beta)"})
+                    return
+                self._send_json(200, _run_set_update_channel_task(channel))
+                return
+
             if path == "/api/open-terminal":
                 tool = str(body.get("tool", "")).strip()
                 res = open_in_terminal(tool, use_sudo=bool(body.get("sudo", False)))
@@ -996,7 +1082,7 @@ def run_gui(host="127.0.0.1", port=8765, open_browser=True):
     chosen_port = find_available_port(host=host, preferred=port)
     server = create_server(host=host, port=chosen_port)
     url = f"http://{host}:{chosen_port}/"
-    print(f"NE_Scan v{mac_ip_db.APP_VERSION} Desktop UI running at {url}")
+    print(f"{ne_version.display_app_name()} {ne_version.format_version_banner()} Desktop UI running at {url}")
     print("Press Ctrl+C or click Quit in the dashboard to stop.")
     if open_browser:
         threading.Timer(0.4, lambda: webbrowser.open(url)).start()

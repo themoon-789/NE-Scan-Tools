@@ -1,4 +1,5 @@
 import os
+import sys
 import unittest
 from unittest import mock
 
@@ -9,10 +10,21 @@ import ne_paths  # noqa: E402
 
 
 class TestNePaths(unittest.TestCase):
-    def test_get_base_dir(self):
+    def test_get_bundle_and_base_dir(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("NE_SCAN_HOME", None)
+            self.assertEqual(ne_paths.get_bundle_dir(), ne_paths.SCRIPT_DIR)
             self.assertEqual(ne_paths.get_base_dir(), ne_paths.SCRIPT_DIR)
+
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                 mock.patch.object(sys, "_MEIPASS", "/tmp/mei_bundle", create=True), \
+                 mock.patch.object(sys, "executable", "/tmp/dist/NE_Scan.exe"):
+                self.assertEqual(ne_paths.get_bundle_dir(), os.path.abspath("/tmp/mei_bundle"))
+                with mock.patch("ne_paths.os.access", return_value=True):
+                    self.assertEqual(ne_paths.get_base_dir(), os.path.abspath("/tmp/dist"))
+                with mock.patch("ne_paths.os.access", return_value=False):
+                    self.assertTrue(ne_paths.get_base_dir().endswith(os.path.join("Documents", "NE_Scan")))
+
         with mock.patch.dict(os.environ, {"NE_SCAN_HOME": "/tmp/custom_ne_scan"}):
             self.assertEqual(ne_paths.get_base_dir(), os.path.abspath("/tmp/custom_ne_scan"))
 

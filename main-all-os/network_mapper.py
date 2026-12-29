@@ -43,7 +43,7 @@ if SCRIPT_DIR not in sys.path:
 from ne_paths import out_path, find_inputs
 
 try:
-    from mac_ip_db import APP_VERSION
+    from ne_version import APP_VERSION
 except Exception:
     APP_VERSION = "2.6.0"
 

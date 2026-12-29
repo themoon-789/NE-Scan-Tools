@@ -70,6 +70,7 @@ py-modules = [
     "monitor",
     "ne_paths",
     "ne_scan_gui",
+    "ne_version",
     "net_device_audit",
     "network_mapper",
     "network_scanner",

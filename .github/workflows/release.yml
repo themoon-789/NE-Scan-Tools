@@ -27,6 +27,16 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify code version matches release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: python scripts/bump_version.py --check "$TAG"
+
+      - name: Verify internal version consistency
+        if: "!startsWith(github.ref, 'refs/tags/v')"
+        run: python scripts/bump_version.py --check
+
       - name: Run unit tests & 100% function coverage gate
         working-directory: main-all-os
         run: python tests/verify_coverage.py
@@ -103,7 +113,8 @@ jobs:
 
       - name: Build macOS NE_Scan.app & .dmg
         run: |
-          python3 mac-os/build_mac_app.py --dmg
+          python3 packaging/macos/build_mac_app.py --dmg
+          plutil -lint mac-os/NE_Scan.app/Contents/Info.plist
           ls -lh mac-os/NE_Scan_v*.dmg
 
       - name: Upload macOS DMG artifact
@@ -112,9 +123,40 @@ jobs:
           name: macos-dmg
           path: mac-os/NE_Scan_v*.dmg
 
+  build-windows-exe:
+    name: build-windows-exe
+    needs: verify-release
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Build Windows NE_Scan .exe
+        shell: pwsh
+        run: |
+          python packaging/windows/build_win_exe.py
+          $exe = Get-ChildItem dist\NE_Scan_v*.exe | Select-Object -First 1
+          if (-not $exe) { throw "Missing Windows .exe artifact in dist/" }
+          Write-Host "Built: $($exe.FullName) ($($exe.Length) bytes)"
+          & $exe.FullName --version
+
+      - name: Upload Windows EXE artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-exe
+          path: dist/NE_Scan_v*.exe
+
   publish-release:
     name: publish-github-release
-    needs: [build-dist, build-macos-dmg]
+    needs: [build-dist, build-macos-dmg, build-windows-exe]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
@@ -130,15 +172,78 @@ jobs:
           name: macos-dmg
           path: artifacts
 
-      - name: Append DMG checksum & upload to GitHub Release
+      - name: Download Windows EXE artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: windows-exe
+          path: artifacts
+
+      - name: Append DMG & EXE checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
           cd artifacts
-          sha256sum NE_Scan_v*.dmg >> SHA256SUMS.txt || true
+          shopt -s nullglob
+          dmg_files=(NE_Scan_v*.dmg)
+          exe_files=(NE_Scan_v*.exe)
+          if [ ${#dmg_files[@]} -eq 0 ] || [ ${#exe_files[@]} -eq 0 ]; then
+            echo "::error::Missing .dmg or .exe artifact in release staging directory"
+            ls -la
+            exit 1
+          fi
+          sha256sum "${dmg_files[@]}" "${exe_files[@]}" >> SHA256SUMS.txt
+          sha256sum -c SHA256SUMS.txt
+
+          NOTES_FILE="$(mktemp)"
+          DMG_FILE="${dmg_files[0]}" EXE_FILE="${exe_files[0]}" python - <<'PY' > "$NOTES_FILE"
+          import os, textwrap
+
+          tag = os.environ["TAG"]
+          dmg = os.environ["DMG_FILE"]
+          exe = os.environ["EXE_FILE"]
+          is_beta = "-beta." in tag
+          app_name = "NE_Scan BETA.app" if is_beta else "NE_Scan.app"
+          if is_beta:
+              header = (
+                  "> ⚠️ **BETA Pre-release**: บิลด์นี้ใช้สำหรับทดสอบฟีเจอร์ใหม่ล่วงหน้าก่อนออกเวอร์ชัน Stable "
+                  "— ผู้ใช้ทั่วไปแนะนำให้ใช้เวอร์ชัน **Latest (Stable)**\n"
+              )
+          else:
+              header = "✅ **Stable Release** — แนะนำสำหรับการใช้งานทั่วไป\n"
+
+          body = f"""{header}
+          ### 📦 Release Artifacts
+          - **macOS Installer**: `{dmg}`
+          - **Windows Standalone**: `{exe}`
+          - **Python Package**: `.whl` / `.tar.gz`, CycloneDX SBOM (`sbom.cdx.json`), `SHA256SUMS.txt`
+
+          ### ⚠️ Unsigned Binary Notice (Gatekeeper & SmartScreen)
+          ไฟล์ติดตั้ง `.dmg` และ `.exe` ใน Release นี้**ยังไม่ได้ลงนาม Code Signing** กรุณาตรวจสอบค่า SHA-256 กับ `SHA256SUMS.txt` ก่อนเปิดใช้งาน:
+          - **macOS (Gatekeeper)**: หากพบแจ้งเตือน *"cannot be opened because the developer cannot be verified"* ให้คลิกขวา (Control-click) ที่ `{app_name}` → **Open** → **Open** (หรือไปที่ *System Settings → Privacy & Security → Open Anyway*) หรือรันใน Terminal:
+            ```bash
+            xattr -cr "/Applications/{app_name}"
+            ```
+          - **Windows (SmartScreen)**: หากพบหน้าต่าง *"Windows protected your PC"* ให้คลิก **More info** → **Run anyway**
+          """
+          print(textwrap.dedent(body).strip())
+          PY
+
+          if [[ "$TAG" == *-beta.* ]]; then
+            TITLE="NE_Scan $TAG (BETA Pre-release)"
+            FLAGS=(--prerelease --latest=false)
+          else
+            TITLE="NE_Scan $TAG"
+            FLAGS=(--latest)
+          fi
+
+          NOTES="$(cat "$NOTES_FILE")"
+          rm -f "$NOTES_FILE"
+
           if ! gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "${{ github.repository }}" --title "NE_Scan $TAG" --generate-notes
+            gh release create "$TAG" --repo "${{ github.repository }}" --title "$TITLE" "${FLAGS[@]}" --notes "$NOTES" --generate-notes
+          else
+            gh release edit "$TAG" --repo "${{ github.repository }}" --title "$TITLE" "${FLAGS[@]}" --notes "$NOTES"
           fi
           gh release upload "$TAG" * --repo "${{ github.repository }}" --clobber
 
@@ -146,7 +251,7 @@ jobs:
     name: publish-pypi (Trusted Publishing OIDC)
     needs: build-dist
     runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') && vars.ENABLE_PYPI_PUBLISH == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.') && vars.ENABLE_PYPI_PUBLISH == 'true'
     environment: pypi
     steps:
       - name: Download Python dist artifacts
@@ -157,3 +262,23 @@ jobs:
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
+
+  update-homebrew:
+    name: update-homebrew-formula (stable only)
+    needs: publish-release
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.') && vars.ENABLE_HOMEBREW_PUBLISH == 'true'
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Compute source tarball SHA256 for Homebrew tap
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          TAR_URL="https://github.com/${{ github.repository }}/archive/refs/tags/${TAG}.tar.gz"
+          curl -fsSL "$TAR_URL" -o release.tar.gz
+          SHA256="$(sha256sum release.tar.gz | awk '{print $1}')"
+          echo "Tag: $TAG"
+          echo "Tarball: $TAR_URL"
+          echo "SHA256: $SHA256"

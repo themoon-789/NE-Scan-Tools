@@ -9,12 +9,74 @@ from tests.helpers import FakeCompletedProcess, FakeHTTPResponse, suppress_outpu
 
 
 class TestUpdater(unittest.TestCase):
-    def test_parse_version_and_repo_root(self):
-        self.assertEqual(updater.parse_version("v2.5.0"), (2, 5, 0))
-        self.assertEqual(updater.parse_version("3.1"), (3, 1))
-        self.assertEqual(updater.parse_version(""), (0,))
-        self.assertEqual(updater.parse_version("invalid"), (0,))
+    def test_parse_version_and_user_config_and_repo_root(self):
+        # Ordering & boundary cases: invalid < alpha < beta.01 < beta.02 < rc < stable
         self.assertTrue(updater.parse_version("v2.6.0") > updater.parse_version("2.5.0"))
+        ordered = [
+            "invalid",
+            "",
+            "20261230",
+            "v2.7.0-beta.xyz",
+            "0.0.0",
+            "2.5.0",
+            "v2.6.0",
+            "2.7.0-alpha.1",
+            "2.7.0-beta.2026123001",
+            "v2.7.0-beta.2026123002",
+            "2.7.0-rc.1",
+            "v2.7.0",
+            "3.1",
+        ]
+        # Verify invalid forms map to the lowest key
+        lowest = updater.parse_version(None)
+        for bad in ("", None, "invalid", "20261230", "v2.7.0-beta.xyz"):
+            self.assertEqual(updater.parse_version(bad), lowest)
+            self.assertTrue(updater.parse_version("0.0.0") > updater.parse_version(bad))
+
+        # Strictly increasing across semantic versions
+        sem = ordered[4:]
+        for a, b in zip(sem, sem[1:]):
+            self.assertLess(
+                updater.parse_version(a),
+                updater.parse_version(b),
+                msg=f"Expected {a} < {b}",
+            )
+
+        # Equivalence cases
+        self.assertEqual(
+            updater.parse_version("2.7.0b2026123001"),
+            updater.parse_version("v2.7.0-beta.2026123001"),
+        )
+        self.assertEqual(
+            updater.parse_version("v2.7.0-beta.2026123001+build7"),
+            updater.parse_version("2.7.0-beta.2026123001"),
+        )
+        self.assertEqual(updater.parse_version("v3.1"), updater.parse_version("3.1.0"))
+        self.assertTrue(updater.is_beta_tag("v2.7.0-beta.2026123001"))
+        self.assertFalse(updater.is_beta_tag("v2.7.0"))
+
+        # User config path & persistence strictly outside repo
+        with temp_cwd() as tmp:
+            cfg_dir = tmp / "user_cfg"
+            with mock.patch.dict(os.environ, {"NE_SCAN_CONFIG_DIR": str(cfg_dir)}):
+                cfg_path = updater.get_user_config_path()
+                self.assertEqual(updater.load_update_channel(), "stable")
+                updater.save_update_channel("beta")
+                self.assertEqual(updater.load_update_channel(), "beta")
+                # Corrupt file safely falls back to stable & gets overwritten
+                with open(cfg_path, "w", encoding="utf-8") as fh:
+                    fh.write("{bad json")
+                self.assertEqual(updater.load_update_channel(), "stable")
+                updater.save_update_channel("stable")
+                self.assertEqual(updater.load_update_channel(), "stable")
+                with self.assertRaises(ValueError):
+                    updater.save_update_channel("nightly")
+
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("NE_SCAN_CONFIG_DIR", None)
+            for plat in ("Windows", "Darwin", "Linux"):
+                with mock.patch("updater.platform.system", return_value=plat):
+                    self.assertTrue(updater.get_user_config_path().endswith("config.json"))
 
         with temp_cwd() as tmp:
             (tmp / ".git").mkdir()
@@ -47,7 +109,7 @@ class TestUpdater(unittest.TestCase):
             with mock.patch("updater.subprocess.run", side_effect=OSError("no git")):
                 self.assertFalse(updater.get_local_git_info(repo_dir=str(tmp))["is_git_repo"])
 
-    def test_fetch_json_and_check_github_update(self):
+    def test_fetch_json_and_check_github_update_channels(self):
         with mock.patch("updater.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b'{"ok": true}')):
             self.assertEqual(updater._fetch_json("https://api.github.com/test"), {"ok": True})
 
@@ -63,28 +125,39 @@ class TestUpdater(unittest.TestCase):
             "commit": "aaa1111", "commit_date": "2026-12-30", "dirty": False,
             "remote_url": "https://github.com/themoon-789/NE-Scan-Tools.git",
         }
+        with self.assertRaises(ValueError):
+            updater.check_github_update(channel="invalid")
+
         # Untrusted repo owner rejected
         with mock.patch("updater.get_local_git_info", return_value=local_ok):
-            res = updater.check_github_update(repo="attacker/NE-Scan-Tools")
+            res = updater.check_github_update(repo="attacker/NE-Scan-Tools", channel="stable")
             self.assertFalse(res["ok"])
             self.assertIn("Untrusted repository owner", res["error"])
 
-        # Untrusted release author rejected
+        # Untrusted release author rejected on stable & beta
         with mock.patch("updater.get_local_git_info", return_value=local_ok), \
              mock.patch("updater._fetch_json", return_value={
                  "tag_name": "v9.9.9", "author": {"login": "intruder"},
              }):
-            res = updater.check_github_update()
+            res = updater.check_github_update(channel="stable")
             self.assertFalse(res["ok"])
             self.assertIn("Untrusted release author", res["error"])
 
-        # Newer release available (trusted author)
+        with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater._fetch_json", return_value=[
+                 {"tag_name": "v2.7.0-beta.2026123001", "prerelease": True, "author": {"login": "intruder"}},
+             ]):
+            res = updater.check_github_update(channel="beta")
+            self.assertFalse(res["ok"])
+            self.assertIn("Untrusted release author", res["error"])
+
+        # Newer stable release available (trusted author)
         with mock.patch("updater.get_local_git_info", return_value=local_ok), \
              mock.patch("updater._fetch_json", side_effect=[
                  {"tag_name": "v9.9.9", "html_url": "https://example/rel", "body": "notes", "author": {"login": "themoon-789"}},
                  {"sha": "bbb2222999999"},
              ]):
-            res = updater.check_github_update()
+            res = updater.check_github_update(channel="stable")
             self.assertTrue(res["ok"])
             self.assertTrue(res["update_available"])
             self.assertEqual(res["remote_commit"], "bbb2222")
@@ -95,55 +168,103 @@ class TestUpdater(unittest.TestCase):
                  {"tag_name": "v9.9.9", "html_url": "https://example/rel", "body": "ci notes", "author": {"login": "github-actions[bot]"}},
                  {"sha": "ccc3333999999"},
              ]):
-            res = updater.check_github_update()
+            res = updater.check_github_update(channel="stable")
             self.assertTrue(res["ok"])
             self.assertEqual(res["author"], "github-actions[bot]")
             self.assertTrue(res["update_available"])
             self.assertEqual(res["remote_commit"], "ccc3333")
 
-        # Release fails -> fallback to tag; up to date
+        # Stable channel skips beta even if /releases/latest returned a beta/prerelease
         with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater.ne_version.__version__", "2.6.0"), \
+             mock.patch("updater._fetch_json", side_effect=[
+                 {"tag_name": "v2.7.0-beta.2026123001", "prerelease": True, "author": {"login": "github-actions[bot]"}},
+                 [
+                     {"tag_name": "v2.7.0-beta.2026123001", "prerelease": True, "author": {"login": "github-actions[bot]"}},
+                     {"tag_name": "v2.6.0", "prerelease": False, "author": {"login": "themoon-789"}},
+                 ],
+                 {"sha": "ddd4444999999"},
+             ]):
+            res = updater.check_github_update(channel="stable")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["latest_version"], "v2.6.0")
+            self.assertFalse(res["update_available"])
+
+        # Beta channel selects highest beta release (2026123002 > 2026123001 > 2.6.0)
+        with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater.ne_version.__version__", "2.6.0"), \
+             mock.patch("updater._fetch_json", side_effect=[
+                 [
+                     {"tag_name": "v2.7.0-beta.2026123001", "prerelease": True, "author": {"login": "github-actions[bot]"}},
+                     {"tag_name": "v2.7.0-beta.2026123002", "prerelease": True, "author": {"login": "github-actions[bot]"}},
+                     {"tag_name": "v2.6.0", "prerelease": False, "author": {"login": "themoon-789"}},
+                     {"tag_name": "v2.8.0-draft", "draft": True, "author": {"login": "themoon-789"}},
+                 ],
+                 {"sha": "eee5555999999"},
+             ]):
+            res = updater.check_github_update(channel="beta")
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["latest_version"], "v2.7.0-beta.2026123002")
+            self.assertTrue(res["update_available"])
+            self.assertTrue(res["is_prerelease"])
+
+        # Stable fallback to tags skips beta tags
+        with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater.ne_version.__version__", "2.6.0"), \
              mock.patch("updater._fetch_json", side_effect=[
                  OSError("no release"),
-                 [{"name": f"v{updater.mac_ip_db.APP_VERSION}"}],
-                 {"sha": "aaa1111999999"},
+                 [{"name": "v2.7.0-beta.2026123001"}, {"name": "v2.6.0"}],
+                 {"sha": "bbb2222999999"},
              ]):
-            res = updater.check_github_update()
+            res = updater.check_github_update(channel="stable")
             self.assertTrue(res["ok"])
+            self.assertEqual(res["latest_version"], "v2.6.0")
             self.assertFalse(res["update_available"])
+
+        # Untrusted author inside /releases list on stable fallback
+        with mock.patch("updater.get_local_git_info", return_value=local_ok), \
+             mock.patch("updater._fetch_json", side_effect=[
+                 {"tag_name": "v2.7.0-beta.2026123001", "prerelease": True, "author": {"login": "themoon-789"}},
+                 [{"tag_name": "v2.6.0", "author": {"login": "evil"}}],
+             ]):
+            res = updater.check_github_update(channel="stable")
+            self.assertFalse(res["ok"])
+            self.assertIn("Untrusted release author", res["error"])
+
+        # Helper edge cases
+        self.assertIsNone(updater._pick_tag_from_list(["not-dict", {"name": ""}], include_beta=False))
+        self.assertEqual(
+            updater._pick_release_from_list([{"tag_name": ""}], include_beta=True, trusted_authors={"themoon-789"}),
+            (None, None),
+        )
 
         # Complete offline failure
         with mock.patch("updater.get_local_git_info", return_value=local_ok), \
              mock.patch("updater._fetch_json", side_effect=OSError("offline")):
-            res = updater.check_github_update()
+            res = updater.check_github_update(channel="stable")
             self.assertFalse(res["ok"])
             self.assertIn("offline", res["error"])
 
     def test_apply_git_update(self):
-        # Not a git repo
         with mock.patch("updater.get_local_git_info", return_value={"is_git_repo": False}):
             self.assertFalse(updater.apply_git_update(repo_dir="/none")["ok"])
 
         trusted_clean = {"is_git_repo": True, "dirty": False, "commit": "a", "remote_url": "https://github.com/themoon-789/NE-Scan-Tools.git"}
 
-        # Untrusted git remote refused
         with mock.patch("updater.get_local_git_info", return_value={"is_git_repo": True, "dirty": False, "commit": "a", "remote_url": "https://github.com/other/repo.git"}):
             res = updater.apply_git_update(repo_dir="/repo")
             self.assertFalse(res["ok"])
             self.assertIn("Untrusted git remote", res["error"])
 
-        # Dirty tree refused
         with mock.patch("updater.get_local_git_info", return_value={"is_git_repo": True, "dirty": True, "commit": "a", "remote_url": "https://github.com/themoon-789/NE-Scan-Tools.git"}):
             res = updater.apply_git_update(repo_dir="/repo")
             self.assertFalse(res["ok"])
             self.assertIn("uncommitted", res["error"])
 
-        # Fetch fails
         with mock.patch("updater.get_local_git_info", return_value=trusted_clean), \
              mock.patch("updater._run_git", return_value=FakeCompletedProcess(1, stderr="net err")):
             self.assertIn("fetch failed", updater.apply_git_update(repo_dir="/repo")["error"])
 
-        # Pull fails
         with mock.patch("updater.get_local_git_info", return_value=trusted_clean), \
              mock.patch("updater._run_git", side_effect=[
                  FakeCompletedProcess(0),
@@ -151,14 +272,12 @@ class TestUpdater(unittest.TestCase):
              ]):
             self.assertIn("pull --ff-only failed", updater.apply_git_update(repo_dir="/repo")["error"])
 
-        # Exception during git call
         with mock.patch("updater.get_local_git_info", return_value=trusted_clean), \
              mock.patch("updater._run_git", side_effect=OSError("git crash")):
             self.assertIn("git crash", updater.apply_git_update(repo_dir="/repo")["error"])
 
-        # Clean update + macOS app rebuild
         with temp_cwd() as tmp:
-            builder = tmp / "mac-os" / "build_mac_app.py"
+            builder = tmp / "packaging" / "macos" / "build_mac_app.py"
             builder.parent.mkdir(parents=True)
             builder.write_text("# stub\n", encoding="utf-8")
             with mock.patch("updater.get_local_git_info", side_effect=[
@@ -177,39 +296,56 @@ class TestUpdater(unittest.TestCase):
         with mock.patch("updater.get_local_git_info", return_value={
             "is_git_repo": True, "repo_dir": "/r", "branch": "main",
             "commit": "abc1234", "commit_date": "2026-12-30", "dirty": False, "remote_url": "u",
-        }), suppress_output() as (out, _):
+        }), mock.patch("updater.ne_version.__version__", "2.7.0-beta.2026123001"), \
+           mock.patch("updater.load_update_channel", return_value="beta"), \
+           suppress_output() as (out, _):
             updater.print_status()
-            self.assertIn("abc1234", out.getvalue())
+            txt = out.getvalue()
+            self.assertIn("abc1234", txt)
+            self.assertIn("[BETA]", txt)
+            self.assertIn("beta", txt)
 
-        with mock.patch("updater.get_local_git_info", return_value={"is_git_repo": False}), \
+        with temp_cwd() as tmp, \
+             mock.patch.dict(os.environ, {"NE_SCAN_CONFIG_DIR": str(tmp)}), \
+             mock.patch("updater.get_local_git_info", return_value={"is_git_repo": False}), \
              suppress_output() as (out, _):
-            updater.main(["--status"])
+            updater.main(["--channel", "beta", "--status"])
             self.assertIn("non-git", out.getvalue())
+            self.assertEqual(updater.load_update_channel(), "beta")
 
-        with mock.patch("updater.check_github_update", return_value={
-            "ok": True, "current_version": "v2.5.0", "latest_version": "v2.6.0",
-            "local_commit": "aaa", "remote_commit": "bbb", "update_available": True, "release_url": "https://x",
-        }), suppress_output() as (out, _):
+        with mock.patch("updater.load_update_channel", return_value="stable"), \
+             mock.patch("updater.check_github_update", return_value={
+                 "ok": True, "channel": "stable", "is_prerelease": False,
+                 "current_version": "v2.5.0", "latest_version": "v2.6.0",
+                 "local_commit": "aaa", "remote_commit": "bbb",
+                 "update_available": True, "release_url": "https://x",
+             }), suppress_output() as (out, _):
             updater.main(["--check"])
             self.assertIn("v2.6.0", out.getvalue())
 
-        with mock.patch("updater.check_github_update", return_value={
-            "ok": True, "current_version": "v2.5.0", "latest_version": "v2.5.0",
-            "local_commit": "aaa", "remote_commit": "aaa", "update_available": False, "release_url": "https://x",
-        }), suppress_output() as (out, _):
+        with mock.patch("updater.load_update_channel", return_value="stable"), \
+             mock.patch("updater.check_github_update", return_value={
+                 "ok": True, "channel": "stable", "is_prerelease": False,
+                 "current_version": "v2.5.0", "latest_version": "v2.5.0",
+                 "local_commit": "aaa", "remote_commit": "aaa",
+                 "update_available": False, "release_url": "https://x",
+             }), suppress_output() as (out, _):
             updater.main([])
             self.assertIn("ล่าสุดแล้ว", out.getvalue())
 
-        with mock.patch("updater.check_github_update", return_value={"ok": False, "error": "boom"}), \
+        with mock.patch("updater.load_update_channel", return_value="stable"), \
+             mock.patch("updater.check_github_update", return_value={"ok": False, "error": "boom"}), \
              suppress_output():
             with self.assertRaises(SystemExit):
                 updater.main(["--check"])
 
-        with mock.patch("updater.apply_git_update", return_value={"ok": True, "message": "done"}), \
+        with mock.patch("updater.load_update_channel", return_value="stable"), \
+             mock.patch("updater.apply_git_update", return_value={"ok": True, "message": "done"}), \
              suppress_output():
             updater.main(["--apply"])
 
-        with mock.patch("updater.apply_git_update", return_value={"ok": False, "error": "fail"}), \
+        with mock.patch("updater.load_update_channel", return_value="stable"), \
+             mock.patch("updater.apply_git_update", return_value={"ok": False, "error": "fail"}), \
              suppress_output():
             with self.assertRaises(SystemExit):
                 updater.main(["--apply"])

@@ -1,6 +1,6 @@
 # 🔄 คู่มือการอัปเดต NE_Scan และการเชื่อมต่อกับ Git / GitHub
 
-เอกสารนี้อธิบายสถาปัตยกรรมการอัปเดตแอป **NE_Scan**, วิธีอัปเดตฝั่งผู้ใช้งาน (macOS / Windows / Linux) และขั้นตอนออกเวอร์ชันใหม่ฝั่งผู้พัฒนาผ่าน GitHub (`themoon-789/NE-Scan-Tools`)
+เอกสารนี้อธิบายสถาปัตยกรรมการอัปเดตแอป **NE_Scan**, ระบบ **Update Channels (`stable` vs `beta`)**, วิธีอัปเดตฝั่งผู้ใช้งาน และขั้นตอนออกเวอร์ชันใหม่ฝั่งผู้พัฒนาผ่าน GitHub (`themoon-789/NE-Scan-Tools`)
 
 ---
 
@@ -8,137 +8,115 @@
 
 ```mermaid
 flowchart LR
-    DEV["ผู้พัฒนา (Local)"] -->|"1. แก้โค้ด + Test 100%"| GIT["git commit & tag vX.Y.Z"]
-    GIT -->|"2. git push origin main --tags"| GH["GitHub: themoon-789/NE-Scan-Tools"]
-    GH -->|"3. GitHub Releases"| API["GitHub REST API (/releases/latest & /commits/main)"]
-    API -->|"Check update"| UPD["updater.py / Desktop Web UI / เมนู U"]
+    DEV["ผู้พัฒนา (Local)"] -->|"1. bump_version.py + Test 100%"| PR["PR → main (CI 3 OS)"]
+    PR -->|"2. tag vX.Y.Z หรือ -beta.YYYYMMDDNN"| GH["GitHub: themoon-789/NE-Scan-Tools"]
+    GH -->|"3. Release Workflow"| REL["GitHub Releases (.dmg, .exe, .whl, SBOM, SHA256SUMS)"]
+    REL -->|"Channel: stable / beta"| UPD["updater.py / Desktop Web UI / เมนู U"]
     UPD -->|"git fetch + pull --ff-only"| CLI["เครื่องผู้ใช้ (main-all-os)"]
     CLI -->|"macOS auto-rebuild"| MAC["mac-os/NE_Scan.app"]
 ```
 
-- **แหล่งความจริงเดียว (Single Source of Truth)**: branch **`main`** บน GitHub `themoon-789/NE-Scan-Tools`
+- **แหล่งความจริงเดียว (Single Source of Truth)**:
+  - โค้ด: branch **`main`** (Trunk-based development)
+  - เวอร์ชัน: `main-all-os/ne_version.py` (`__version__`) จัดการร่วมกับ `scripts/bump_version.py`
 - **ล็อกสิทธิ์ผู้ปล่อยอัปเดต (Owner-Only Lock)**:
-  - GitHub Repository มี **`themoon-789`** เป็น Admin และเจ้าของเพียงคนเดียว (ไม่มี collaborator คนอื่น)
-  - GitHub **Rulesets** ป้องกันการลบ/force-push branch `main` และป้องกันการลบ/แก้ทับ tag `v*`
-  - `updater.py` ตรวจยืนยัน **`ALLOWED_OWNER = "themoon-789"`** 3 ชั้น: **repo owner**, **GitHub Release `author.login`** (อนุญาตเฉพาะ `themoon-789` หรือ `github-actions[bot]` จาก tag-release workflow ของ `themoon-789` ที่ถูก Ruleset ป้องกันไว้), และ **`origin` remote URL** (หากไม่ตรงจะปฏิเสธอัปเดตทันที)
-- **เวอร์ชันแอปและฐานข้อมูล**: เก็บไว้ที่จุดเดียวคือ `main-all-os/mac_ip_db.py` (`APP_VERSION` และ `DB_UPDATED`) — ทุกสคริปต์, Desktop Web UI และ `NE_Scan.app` ดึงค่านี้ไปแสดงอัตโนมัติ
-- **ความปลอดภัย**: ตัวอัปเดตใช้ `git pull --ff-only` เท่านั้น และจะปฏิเสธการอัปเดตถ้ามีไฟล์ที่แก้ไขค้างอยู่ (`dirty tree`) เพื่อไม่ให้เขียนทับงานของผู้ใช้
-- **ไฟล์ส่วนตัวไม่หาย**: `credential.json`, `*.pem`, `data/`, `output/`, `oui_cache.json` และ `monitor_baseline.json` ถูก `.gitignore` กันไว้ทั้งหมด
+  - `updater.py` ตรวจยืนยัน **`ALLOWED_OWNER = "themoon-789"`** 3 ชั้น: **repo owner**, **GitHub Release `author.login`** (อนุญาตเฉพาะ `themoon-789` หรือ `github-actions[bot]`), และ **`origin` remote URL** (ใช้ `git pull --ff-only` บน clean tree เท่านั้น)
+- **ไฟล์ส่วนตัวไม่หาย**: `credential.json`, `*.pem`, `data/`, `output/`, `oui_cache.json` และ `monitor_baseline.json` ถูก `.gitignore` กันไว้ทั้งหมด ส่วนค่า channel ผู้ใช้ถูกเก็บแยกไว้นอก repo
 
 ---
 
-## 🏷️ แนวทางการกำหนดเลขเวอร์ชัน (Semantic Versioning)
+## 🔀 ช่องรับอัปเดต (Update Channels: `stable` vs `beta`)
 
-NE_Scan ใช้รูปแบบ **`vMAJOR.MINOR.PATCH`** โดยเริ่มต้นสายใหม่จาก:
-- **`v2.5.0`** — All-OS Edition baseline (`main-all-os/`, `mac-os/`, `windows/`, Desktop Web UI, Git Updater)
-- **`v2.5.1`** — ล็อกสิทธิ์อัปเดตเฉพาะ `themoon-789`, เปิด GitHub Rulesets และรวมเลขเวอร์ชันทุกสคริปต์ให้ตรงกันทั้งหมด
-- **`v2.6.0`** *(ปัจจุบัน)* — Enterprise DevSecOps Foundation (`pyproject.toml`, GitHub Actions CI/Release, Multi-OS Matrix, Ruff, Bandit, Secret Guard, SBOM, SHA-256, `SDLC_ARCHITECTURE.md`)
+NE_Scan รองรับ 2 ช่องอัปเดต (ค่าเริ่มต้นคือ **`stable`**):
+
+| ช่อง (Channel) | รูปแบบ Tag ที่รับ | พฤติกรรมของ Updater | การแสดงผล |
+|---|---|---|---|
+| **`stable`** *(ค่าเริ่มต้น)* | `vMAJOR.MINOR.PATCH` | ใช้ `/releases/latest`, ข้าม tag ที่มี `-beta.` และ Pre-release ทั้งหมด | แสดงเวอร์ชันปกติ (`NE_Scan`) |
+| **`beta`** *(opt-in)* | `vMAJOR.MINOR.PATCH-beta.YYYYMMDDNN` + Stable | ดู `/releases` ทั้งหมดและเลือกเวอร์ชันสูงสุดตาม SemVer (`beta.01 < beta.02 < 2.7.0`) | แสดงป้าย **BETA** ใน Web UI, CLI, `--status`, `.dmg`, `.exe` |
+
+### วิธีเก็บค่า Channel ของผู้ใช้ (นอก Repo)
+ตัวเลือก `--channel` ถูกบันทึกลงไฟล์ `config.json` ระดับผู้ใช้ (ห้ามเก็บใน Git repo):
+- **macOS**: `~/Library/Application Support/NE_Scan/config.json`
+- **Windows**: `%APPDATA%\NE_Scan\config.json`
+- **Linux**: `~/.config/ne_scan/config.json` (หรือ `$XDG_CONFIG_HOME/ne_scan/config.json`)
+
+---
+
+## 🏷️ แนวทางการกำหนดเลขเวอร์ชัน (Semantic Versioning & Beta)
+
+- **Stable**: `vMAJOR.MINOR.PATCH` (เช่น `v2.6.0`, `v2.7.0`)
+- **Beta Pre-release**: `vMAJOR.MINOR.PATCH-beta.YYYYMMDDNN` โดย `NN` เริ่มที่ `01` เพื่อออกได้หลายตัวต่อวัน ไม่มีขั้น `rc` พร้อมเมื่อไรออกตัวจริง `vX.Y.Z`
+- ใน `pyproject.toml` ใช้รูปแบบ PEP 440 อัตโนมัติ (`2.7.0b2026123001`) และใน Apple `Info.plist` ค่า `CFBundleShortVersionString`/`CFBundleVersion` ใช้เลขล้วน (`2.7.0`) พร้อมใส่คำว่า **BETA** ในชื่อแอป (`CFBundleDisplayName`/`CFBundleName`)
 
 | หลัก | เมื่อไหร่ควรขยับ | ตัวอย่าง |
 |---|---|---|
-| **PATCH** (`v2.5.x`) | แก้บั๊ก, อัปเดต OUI/IP/CVE, แก้คู่มือ, ปรับความปลอดภัยเล็กน้อย | `v2.5.1` → `v2.5.2` |
-| **MINOR** (`v2.x.0`) | เพิ่มฟีเจอร์ใหม่หรือเครื่องมือใหม่ที่ยังใช้ร่วมกับเดิมได้ | `v2.5.1` → `v2.6.0` |
-| **MAJOR** (`vx.0.0`) | เปลี่ยนโครงสร้างใหญ่ (เช่น Refactor เป็น `ne_scan/` package ตาม [ROADMAP_v3.md](ROADMAP_v3.md)) | `v2.6.x` → `v3.0.0` |
+| **PATCH** (`v2.6.x`) | แก้บั๊ก, อัปเดต OUI/IP/CVE, แก้คู่มือ | `v2.6.0` → `v2.6.1` |
+| **MINOR** (`v2.x.0`) | เพิ่มฟีเจอร์ใหม่ (รวมสาย `-beta.YYYYMMDDNN`) | `v2.6.0` → `v2.7.0-beta.2026123001` → `v2.7.0` |
+| **MAJOR** (`vx.0.0`) | เปลี่ยนโครงสร้างใหญ่ (เช่น [ROADMAP_v3.md](ROADMAP_v3.md)) | `v2.7.x` → `v3.0.0` |
 
-> **ข้อสำคัญ**: เวลาจะเปลี่ยนเลขเวอร์ชัน ให้แก้ที่ `main-all-os/mac_ip_db.py` (`APP_VERSION`, `DB_UPDATED`) จุดเดียว แล้วทุกโมดูลและ `NE_Scan.app` (หลัง rebuild) จะตรงกันทั้งหมด
+> **ข้อสำคัญ**: **ห้ามแก้เลขเวอร์ชันด้วยมือ** — ให้รัน `python3 scripts/bump_version.py <version>` ทุกครั้ง และ CI (`release.yml`) จะรัน `--check "$GITHUB_REF_NAME"` เพื่อ block หากเลข tag ไม่ตรงกับโค้ด
 
 ---
 
 ## 👤 ส่วนที่ 1: วิธีอัปเดตแอป (ฝั่งผู้ใช้งาน)
 
 ### วิธีที่ 1: ผ่าน Desktop Web UI (แนะนำ)
-1. เปิดโปรแกรม **NE_Scan** (`mac-os/NE_Scan.app`, `windows\launch_gui_windows.vbs`, หรือ `python3 main-all-os/app_launcher.py`)
+1. เปิดโปรแกรม **NE_Scan** (`NE_Scan.app`, `NE_Scan_v<ver>.exe`, `windows\launch_gui_windows.vbs`, หรือ `python3 main-all-os/app_launcher.py`)
 2. ที่หน้า **Dashboard** → การ์ด **App Update (Git / GitHub)**
-3. กด **ตรวจสอบอัปเดต (Check)** เพื่อเทียบเวอร์ชันและ commit กับ GitHub
-4. หากมีเวอร์ชันใหม่ กด **อัปเดตทันที (Git Pull + Rebuild App)** แล้วปิด-เปิดแอปใหม่อีกครั้ง
+3. เลือกช่อง **Stable (แนะนำ)** หรือ **Beta (Pre-release)** *(การเปลี่ยนเป็น Beta จะขึ้นกล่องยืนยันก่อน)*
+4. กด **ตรวจสอบอัปเดต (Check)** หรือ **อัปเดตทันที (Git Pull + Rebuild App)**
 
 ### วิธีที่ 2: ผ่านคำสั่ง CLI หรือเมนู `[U]`
 ```bash
-# ดูเวอร์ชันและสถานะ Git ปัจจุบัน
+# ดูเวอร์ชัน, สถานะ Build (Stable/BETA), Channel และ Git ปัจจุบัน
 python3 main-all-os/updater.py --status
 
-# เช็คอัปเดตจาก GitHub
+# เช็คอัปเดตในช่องปัจจุบัน (ค่าเริ่มต้น: stable)
 python3 main-all-os/updater.py --check
-# หรือผ่านเมนูหลัก
-python3 main-all-os/main.py -m update
+
+# สลับไปรับ beta (บันทึกค่าลง config ของผู้ใช้) แล้วเช็คอัปเดต
+python3 main-all-os/updater.py --channel beta --check
+
+# สลับกลับมาใช้ stable
+python3 main-all-os/updater.py --channel stable --check
 
 # อัปเดตทันที (และ rebuild mac-os/NE_Scan.app บน macOS)
 python3 main-all-os/updater.py --apply
 ```
 
-### วิธีที่ 3: สคริปต์คลิกเดียวแยกตาม OS
-- **macOS**:
-  ```bash
-  ./mac-os/update_mac.sh
-  ```
-  สคริปต์จะดึงโค้ดล่าสุด + rebuild `mac-os/NE_Scan.app` และหากพบ `/Applications/NE_Scan.app` จะอัปเดตให้ด้วยอัตโนมัติ
-- **Windows 10/11**:
-  ดับเบิลคลิก **`windows\update_windows.bat`**
-
-### กรณีติดตั้งจากไฟล์ ZIP (ไม่มีโฟลเดอร์ `.git`)
-หากเดิมดาวน์โหลดเป็น `.zip` จะใช้ `--apply` อัตโนมัติไม่ได้ แนะนำเปลี่ยนมาใช้ `git clone`:
-```bash
-git clone https://github.com/themoon-789/NE-Scan-Tools.git
-```
-(แล้วย้ายไฟล์ `data/`, `output/` หรือ `credential.json` เดิมมาวางใน `main-all-os/` ตามต้องการ)
+### วิธีที่ 3: สคริปต์คลิกเดียวหรือตัวติดตั้ง `.dmg` / `.exe`
+- **macOS (Git)**: `./mac-os/update_mac.sh`
+- **Windows (Git)**: ดับเบิลคลิก `windows\update_windows.bat`
+- **จาก GitHub Releases (`.dmg` / `.exe`)**: ดาวน์โหลดเวอร์ชันใหม่จาก [GitHub Releases](https://github.com/themoon-789/NE-Scan-Tools/releases) ตรวจ `SHA256SUMS.txt` แล้วเปิดใช้งาน (หากติด Gatekeeper/SmartScreen ให้คลิกขวา → Open บน macOS หรือ More info → Run anyway บน Windows)
 
 ---
 
-## 🛠️ ส่วนที่ 2: การเชื่อมต่อ Git และออกเวอร์ชันใหม่ (ฝั่งผู้พัฒนา)
+## 🛠️ ส่วนที่ 2: การออก Release ใหม่ (ฝั่งผู้พัฒนา)
 
-### กฎการใช้งาน Branch
-- **`main`** — เวอร์ชันใช้งานจริง (ต้องผ่าน Unit Test + Coverage 100% เสมอ)
-- **`feat/<name>` / `fix/<name>`** — แตก branch สำหรับพัฒนาฟีเจอร์ใหม่หรือแก้บั๊ก แล้วค่อย merge กลับ `main`
+ดูขั้นตอนแบบละเอียดใน [CONTRIBUTING.md](../../CONTRIBUTING.md#versioning--releases):
 
-### Checklist ออก Release ใหม่ (เช่น `v2.6.0`)
-
-1. **อัปเดตเลขเวอร์ชันและวันที่ฐานข้อมูล**
-   แก้ `APP_VERSION` และ `DB_UPDATED` ใน `main-all-os/mac_ip_db.py`:
-   ```python
-   APP_VERSION = "2.6.0"
-   DB_UPDATED = "2027-01"
+1. **Bump เลขเวอร์ชันด้วยสคริปต์เดียว**
+   ```bash
+   python3 scripts/bump_version.py 2.7.0-beta.2026123001   # หรือ 2.7.0 สำหรับตัวจริง
+   python3 scripts/bump_version.py --check
    ```
+   *(สำหรับ beta สคริปต์จะข้าม `packaging/homebrew/ne-scan-tools.rb` ให้อัตโนมัติ)*
 
-2. **ทดสอบและตรวจ Coverage ให้ครบ 100%**
+2. **ทดสอบและตรวจ Coverage 100% + Lint**
    ```bash
    cd main-all-os
-   python3 -m unittest discover -s tests -p "test_*.py" -v
    python3 tests/verify_coverage.py
    ```
 
-3. **ตรวจสอบไฟล์ก่อน Commit (ห้ามมีไฟล์ sensitive!)**
+3. **ส่งเป็น PR → รอ CI เขียว → Merge เข้า `main`**
+
+4. **ติด Tag บน `main` แล้ว Push เพื่อสั่ง `release.yml`**
    ```bash
-   cd ..
-   git status
-   git add -A
-   git diff --cached --name-only
+   git checkout main && git pull --ff-only origin main
+   git tag -a v2.7.0-beta.2026123001 -m "NE_Scan v2.7.0-beta.2026123001"
+   git push origin v2.7.0-beta.2026123001
    ```
-   เช็คว่าไม่มี `credential.json`, `remoteServer.json`, `devices_ip.txt`, `*.pem`, `*.log`, `output/`, `NE_Scan.app/`
-
-4. **Commit, ติด Tag และ Push ขึ้น GitHub**
-   ```bash
-   git commit -m "release: NE_Scan v2.6.0"
-   git tag -a v2.6.0 -m "NE_Scan v2.6.0"
-   git push origin main --tags
-   ```
-
-5. **สร้าง GitHub Release (เพื่อให้ปุ่ม Check Update แจ้งเวอร์ชันใหม่)**
-   ```bash
-   # (ตัวเลือก) สร้าง .dmg บน macOS เพื่อแนบใน Release
-   python3 mac-os/build_mac_app.py --dmg
-
-   gh release create v2.6.0 \
-     --title "NE_Scan v2.6.0" \
-     --notes "สรุปฟีเจอร์และสิ่งที่แก้ไขในเวอร์ชันนี้"
-   ```
-
-### การ Rollback กลับเวอร์ชันก่อนหน้า
-```bash
-git fetch --tags
-git checkout v2.5.1
-# หากต้องการ rebuild แอป macOS ให้ตรงเวอร์ชันเก่า
-python3 mac-os/build_mac_app.py
-```
+   GitHub Actions จะรัน `bump_version.py --check "$TAG"`, สร้าง `.whl`, `.tar.gz`, `NE_Scan_v<ver>.dmg`, `NE_Scan_v<ver>.exe`, `sbom.cdx.json`, `SHA256SUMS.txt` และตั้งป้าย **Pre-release** อัตโนมัติหาก tag มี `-beta.` (โดยไม่ปล่อย PyPI/Homebrew จนกว่าจะเป็นตัวจริง)
 
 ---
 
@@ -147,7 +125,7 @@ python3 mac-os/build_mac_app.py
 | อาการ | วิธีแก้ |
 |---|---|
 | `พบไฟล์ที่แก้ไขค้างอยู่ (uncommitted changes)` | รัน `git status` แล้ว `git stash` หรือ `git commit` ก่อนอัปเดต |
-| `Not a git repository` | ติดตั้งใหม่ด้วย `git clone https://github.com/themoon-789/NE-Scan-Tools.git` |
-| `git pull --ff-only failed` | มี commit แยกสายในเครื่อง รัน `git status` / `git log` เพื่อตรวจหรือ `git reset --hard origin/main` (ระวังการแก้ค้างในเครื่องหาย) |
-| API Rate Limit / ออฟไลน์ | เชื่อมต่ออินเทอร์เน็ต หรือดูสถานะในเครื่องด้วย `updater.py --status` |
-| `Untrusted repository owner / release author / git remote` | ตัวอัปเดตตรวจพบว่าแหล่งอัปเดตไม่ใช่ของ `themoon-789` จึงปฏิเสธเพื่อความปลอดภัย |
+| `Not a git repository` | ติดตั้งใหม่ด้วย `git clone` หรือดาวน์โหลด `.dmg`/`.exe` จาก GitHub Releases |
+| `git pull --ff-only failed` | มี commit แยกสายในเครื่อง รัน `git status` / `git log` เพื่อตรวจ |
+| `Untrusted repository owner / release author / git remote` | ตัวอัปเดตปฏิเสธแหล่งที่ไม่ได้มาจาก `themoon-789` หรือ `github-actions[bot]` บน repo ของเจ้าของ |
+| Windows SmartScreen / macOS Gatekeeper เตือน | ตรวจ SHA-256 กับ `SHA256SUMS.txt` แล้วเลือก *More info → Run anyway* (Windows) หรือ *คลิกขวา → Open* (macOS) |

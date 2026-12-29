@@ -1,26 +1,27 @@
 # 🍎 NE_Scan สำหรับ macOS (v2.6.0)
 
-โฟลเดอร์นี้รวมตัวสร้างโปรแกรม **`NE_Scan.app`** และตัวเปิดใช้งานสำหรับ macOS โดยแชร์โค้ดหลักจาก **`../main-all-os/`**
+โฟลเดอร์นี้รวมตัวเปิดและสคริปต์ติดตั้งสำหรับ macOS โดยแชร์โค้ดหลักจาก **`../main-all-os/`** (ตัวสร้าง `.app`/`.dmg` อยู่ที่ `../packaging/macos/build_mac_app.py`)
 
 ## ความต้องการ
 - macOS 12 ขึ้นไป
-- Python 3.8+ (`brew install python` หรือจาก python.org) — **ไม่ต้องติดตั้ง pip package เพิ่ม** สำหรับฟีเจอร์หลัก
+- Python 3.11+ (`brew install python` หรือจาก python.org) — **ไม่ต้องติดตั้ง pip package เพิ่ม** สำหรับฟีเจอร์หลัก
 
-## วิธีใช้งาน
+## วิธีติดตั้งและใช้งาน
 
-### 1. สร้างโปรแกรม `NE_Scan.app` (ครั้งเดียว)
+### 1. ติดตั้งจากไฟล์ Release `.dmg` (ง่ายที่สุด)
+1. ดาวน์โหลด `NE_Scan_v<ver>.dmg` จากหน้า [GitHub Releases](https://github.com/themoon-789/NE-Scan-Tools/releases) และตรวจ SHA-256 กับ `SHA256SUMS.txt`
+2. เปิดไฟล์ `.dmg` แล้วลาก **`NE_Scan.app`** (หรือ **`NE_Scan BETA.app`** สำหรับรุ่น Beta) ลงใน `/Applications`
+3. เนื่องจากไฟล์ยังไม่ได้ลงนาม Apple Developer (Gatekeeper) ให้คลิกขวา (Control-click) ที่แอป → **Open** → **Open** (หรือรัน `xattr -cr "/Applications/NE_Scan.app"` / `NE_Scan BETA.app`)
+
+### 2. สร้างโปรแกรม `NE_Scan.app` / `.dmg` จากซอร์สโค้ด
 ```bash
-cd mac-os
-python3 build_mac_app.py
+# รันจาก root ของ repository
+python3 packaging/macos/build_mac_app.py         # สร้าง mac-os/NE_Scan.app
+python3 packaging/macos/build_mac_app.py --dmg   # สร้าง NE_Scan_v<ver>.dmg
 ```
 จะได้ไฟล์ **`mac-os/NE_Scan.app`** พร้อมไอคอน `AppIcon.icns` — ดับเบิลคลิกเปิดหน้า **Desktop Web UI** ได้ทันที
 
-> หากต้องการไฟล์ติดตั้ง `.dmg` สำหรับส่งต่อ:
-> ```bash
-> python3 build_mac_app.py --dmg
-> ```
-
-### 2. ติดตั้งลง `/Applications` + สร้างคำสั่ง `ne-scan`
+### 3. ติดตั้งลง `/Applications` + สร้างคำสั่ง `ne-scan`
 ```bash
 cd mac-os
 ./install_mac.sh
@@ -28,19 +29,27 @@ cd mac-os
 - แอปจะถูกติดตั้งที่ `/Applications/NE_Scan.app` (เปิดผ่าน Spotlight / Launchpad ได้)
 - สร้างคำสั่ง `~/.local/bin/ne-scan` (GUI) และ `~/.local/bin/ne-scan --cli` (CLI)
 
-### 3. เปิดแบบ Terminal CLI โดยตรง
+### 4. เปิดแบบ Terminal CLI โดยตรง
 ดับเบิลคลิก **`NE_Scan_Terminal.command`** (หรือรัน `python3 ../main-all-os/main.py`)
 
-### 4. อัปเดตแอปผ่าน Git / GitHub
+### 5. อัปเดตแอปและเลือกช่อง Stable / Beta
+- **`stable` (ค่าเริ่มต้น)**: รับเฉพาะเวอร์ชันใช้งานจริง ข้าม build `-beta.` ทั้งหมด
+- **`beta` (opt-in)**: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมป้าย **BETA** ใน Web UI, CLI, `--status` และชื่อแอปใน `.dmg`
 ```bash
 cd mac-os
 ./update_mac.sh
+
+# สลับช่องรับอัปเดตผ่าน CLI (บันทึกใน ~/Library/Application Support/NE_Scan/config.json)
+python3 ../main-all-os/updater.py --channel beta --check
+python3 ../main-all-os/updater.py --channel stable --status
 ```
-จะดึงโค้ดล่าสุด + rebuild `NE_Scan.app` และอัปเดต `/Applications/NE_Scan.app` ให้อัตโนมัติ (ดูรายละเอียดเพิ่มที่ [../main-all-os/docs/UPDATE_GUIDE.md](../main-all-os/docs/UPDATE_GUIDE.md))
+หรือสลับช่อง **Stable / Beta** ในหน้า Dashboard ของ Desktop Web UI (มีหน้าต่างยืนยันก่อนเข้าสู่ Beta) ดูเพิ่มที่ [../main-all-os/docs/UPDATE_GUIDE.md](../main-all-os/docs/UPDATE_GUIDE.md)
+
+> **สำหรับผู้พัฒนา**: ห้ามแก้เลขเวอร์ชันด้วยมือ — ใช้ `python3 scripts/bump_version.py <version>` จาก root ของ repository
 
 ## ที่เก็บไฟล์ผลลัพธ์ (`NE_SCAN_HOME`)
 - หากเปิด `NE_Scan.app` จากในโฟลเดอร์ `NE_Scan/mac-os/` ผลลัพธ์จะบันทึกที่ **`NE_Scan/main-all-os/output/`**
-- หากย้าย `NE_Scan.app` ไปไว้ใน `/Applications` ผลลัพธ์จะบันทึกที่ **`~/Documents/NE_Scan/output/`** อัตโนมัติ
+- หากย้าย `NE_Scan.app` (หรือ `NE_Scan BETA.app`) ไปไว้ใน `/Applications` ผลลัพธ์จะบันทึกที่ **`~/Documents/NE_Scan/output/`** อัตโนมัติ
 
 ## หมายเหตุสิทธิ์ (Permissions)
 - **Network Scanner / Topology Map**: แนะนำรันด้วย `sudo` เพื่ออ่าน ARP/MAC Table ได้ครบ

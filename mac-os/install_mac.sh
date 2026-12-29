@@ -2,6 +2,7 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="$(cd "$DIR/.." && pwd)"
 CORE_DIR="$(cd "$DIR/../main-all-os" && pwd)"
 
 PYTHON=""
@@ -18,7 +19,7 @@ if [ -z "$PYTHON" ]; then
 fi
 
 echo "🔨 กำลังสร้าง mac-os/NE_Scan.app..."
-"$PYTHON" "$DIR/build_mac_app.py"
+"$PYTHON" "$REPO_DIR/packaging/macos/build_mac_app.py"
 
 if [ -w "/Applications" ]; then
   DEST="/Applications/NE_Scan.app"

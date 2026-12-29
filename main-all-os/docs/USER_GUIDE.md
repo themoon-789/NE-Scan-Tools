@@ -8,16 +8,20 @@
 ## 0. เปิดใช้งานแบบโปรแกรม (All-OS Launchers)
 
 - **macOS (ดับเบิลคลิกได้ทันที)**:
+  - `NE_Scan_v<ver>.dmg` (จาก GitHub Releases) — ลาก `NE_Scan.app` (หรือ `NE_Scan BETA.app`) ลง `/Applications`
   - `NE_Scan.app` — เปิด **Desktop Web UI** (Local-only `http://127.0.0.1:8765` พร้อม CSRF token, ใช้งาน Offline 100%)
   - `NE_Scan_Terminal.command` — เปิดเมนู **Terminal CLI** (`main.py`)
-  - `./install_mac.sh` — ติดตั้ง `NE_Scan.app` ลง `/Applications` และสร้างคำสั่ง `~/.local/bin/ne-scan`
-  - `python3 build_mac_app.py --dmg` — สร้างไฟล์ติดตั้ง `.dmg`
+  - `./mac-os/install_mac.sh` — ติดตั้ง `NE_Scan.app` ลง `/Applications` และสร้างคำสั่ง `~/.local/bin/ne-scan`
+  - `python3 packaging/macos/build_mac_app.py --dmg` — สร้างไฟล์ติดตั้ง `.dmg`
 - **Windows 10/11**:
-  - `launchers/launch_windows.bat` — เลือกเปิด Desktop Web UI หรือ Terminal CLI
-  - `launchers/launch_gui_windows.vbs` — เปิด Desktop Web UI โดยไม่เด้งหน้าต่าง CMD
+  - `NE_Scan_v<ver>.exe` (จาก GitHub Releases) — ดับเบิลคลิกเปิด Desktop Web UI (หรือรัน `--cli` ใน PowerShell)
+  - `windows/launch_windows.bat` — เลือกเปิด Desktop Web UI หรือ Terminal CLI
+  - `windows/launch_gui_windows.vbs` — เปิด Desktop Web UI โดยไม่เด้งหน้าต่าง CMD
 - **Linux**:
-  - `./launchers/launch_linux.sh` — เปิด Desktop Web UI
-  - `./launchers/install_linux.sh` — ติดตั้ง shortcut ลงเมนู Applications
+  - `./main-all-os/launchers/launch_linux.sh` — เปิด Desktop Web UI
+  - `./main-all-os/launchers/install_linux.sh` — ติดตั้ง shortcut ลงเมนู Applications
+
+> ดูวิธีสลับช่องรับอัปเดต `stable` / `beta` (`updater.py --channel beta`) และหมายเหตุไฟล์ unsigned ได้ที่ [UPDATE_GUIDE.md](UPDATE_GUIDE.md)
 
 ---
 
