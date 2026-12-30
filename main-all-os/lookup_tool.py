@@ -78,32 +78,49 @@ def print_db_stats():
     print(f"  Cache File        : {Colors.DIM}{OUI_CACHE_PATH}{Colors.RESET}\n")
 
 
-def handle_query(query):
+def handle_query(query, subnet_mask="", include_subnets=0, resolve_ptr=False):
     """ประมวลผลคำค้น (IP, CIDR, MAC/OUI, หรือชื่อ Vendor)"""
     text = (query or "").strip()
     if not text:
         return
 
-    qtype = detect_query_type(text)
+    if subnet_mask and "/" not in text:
+        qtype = "cidr"
+    else:
+        qtype = detect_query_type(text)
 
     if qtype == "cidr":
-        info = calculate_subnet(text)
+        info = calculate_subnet(
+            text,
+            subnet_mask=subnet_mask,
+            include_subnets=include_subnets,
+            resolve_ptr=resolve_ptr,
+        )
         if not info["valid"]:
             print(f"  {Colors.RED}❌ Invalid CIDR/Subnet: {text}{Colors.RESET}")
             return
         print(f"\n{Colors.CYAN}{Colors.BOLD}  🧮 Subnet Calculator: {info['network']}{Colors.RESET}")
         print(f"  {Colors.CYAN}{'─' * 54}{Colors.RESET}")
-        print(f"  IP Version        : IPv{info['version']}")
-        print(f"  Input IP          : {Colors.GREEN}{info['ip']}{Colors.RESET}")
+        print(f"  IP Version / Class: IPv{info['version']} / {info['ip_class']}")
+        print(f"  Input IP          : {Colors.GREEN}{info['ip']}{Colors.RESET}  {Colors.DIM}({info['ip_hex']}){Colors.RESET}")
         print(f"  Network Address   : {Colors.BOLD}{info['network']}{Colors.RESET}")
         print(f"  Netmask           : {info['netmask']} (/{info['prefixlen']})")
+        print(f"  Binary / Hex Mask : {Colors.DIM}{info['netmask_binary']} | {info['netmask_hex']}{Colors.RESET}")
         print(f"  Wildcard Mask     : {Colors.YELLOW}{info['wildcard_mask']}{Colors.RESET}  {Colors.DIM}(Cisco ACL/OSPF){Colors.RESET}")
         print(f"  Broadcast         : {info['broadcast']}")
         print(f"  Usable Range      : {Colors.GREEN}{info['first_host']}{Colors.RESET} → {Colors.GREEN}{info['last_host']}{Colors.RESET}")
         print(f"  Total / Usable    : {info['total_addresses']:,} / {Colors.BOLD}{info['usable_hosts']:,}{Colors.RESET}")
+        print(f"  Reverse PTR       : {info['reverse_dns']}" + (f" → {info['ptr_hostname']}" if info.get("ptr_hostname") else ""))
         print(f"  Scope / RFC       : {info['scope']} ({info['rfc']})")
         if info["service"]:
             print(f"  Known Service     : {Colors.BLUE}{info['service']}{Colors.RESET}")
+        if info.get("vlsm_subnets"):
+            print(f"\n  {Colors.YELLOW}📊 VLSM Child Subnets ({len(info['vlsm_subnets'])}):{Colors.RESET}")
+            for sub in info["vlsm_subnets"]:
+                print(
+                    f"    • {Colors.CYAN}{sub['cidr']:<18}{Colors.RESET} "
+                    f"Range: {sub['first_host']} - {sub['last_host']} ({sub['usable_hosts']:,} hosts)"
+                )
         print()
 
     elif qtype == "ip":
@@ -191,6 +208,9 @@ def main(argv=None):
         description="NE_Scan IP / MAC / OUI / Subnet Lookup & OUI Cache Updater",
     )
     parser.add_argument("query", nargs="?", help="IP, CIDR, MAC/OUI หรือชื่อ Vendor")
+    parser.add_argument("--mask", default="", help="Subnet Mask แยก (เช่น 255.255.255.0 หรือ /24)")
+    parser.add_argument("--vlsm", type=int, default=0, help="แบ่ง VLSM เป็นจำนวน Subnet ย่อย (>=2)")
+    parser.add_argument("--ptr", action="store_true", help="ค้นหาชื่อ Reverse DNS PTR ด้วย")
     parser.add_argument("--stats", action="store_true", help="แสดงสถิติฐานข้อมูล OUI/IP")
     parser.add_argument("--update-oui", action="store_true", help="ดาวน์โหลด IEEE OUI CSV Cache ล่าสุด")
     args = parser.parse_args(argv)
@@ -204,7 +224,15 @@ def main(argv=None):
             sys.exit(rc)
         return
     if args.query:
-        handle_query(args.query)
+        if args.mask or args.vlsm or args.ptr:
+            handle_query(
+                args.query,
+                subnet_mask=args.mask,
+                include_subnets=args.vlsm,
+                resolve_ptr=args.ptr,
+            )
+        else:
+            handle_query(args.query)
         return
     interactive_loop()
 

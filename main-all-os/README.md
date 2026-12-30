@@ -2,7 +2,7 @@
 
 > ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรในการตรวจสอบเท่านั้น
 
-ชุดเครื่องมือ **All-OS (macOS `.app`/`.dmg` · Windows `.exe`/`.bat` · Linux)** ภาษา **Python (Pure Python, Zero External Dependencies)** ที่มาพร้อมทั้ง **Desktop Web UI แบบ Offline (`ne_scan_gui.py`)** และ **Interactive CLI (`main.py`)** ครบทุกฟังก์ชัน: Host Discovery, Port Scan, Vulnerability Assessment, Broadcast Storm Monitor, Network Topology Map, IP/MAC/Subnet Lookup และชุดเครื่องมือเสริม Cisco IOS + SCP/SFTP Server
+ชุดเครื่องมือ **All-OS (macOS `.app`/`.dmg` · Windows `.exe`/`.bat` · Linux)** ภาษา **Python** ที่มาพร้อม **Standalone Native Desktop App (`ne_scan_desktop.py` / PySide6 Qt 6 — ไม่มี HTTP Server และไม่เปิด Browser)** และ **Interactive CLI (`main.py`, Zero External Core Dependencies)** ครบทุกฟังก์ชัน: Host Discovery, Port Scan, Vulnerability Assessment, Broadcast Storm Monitor, Network Topology Map, IP/MAC/Subnet Lookup, NE Engineering Toolkit (`ne_toolkit/`) และชุดเครื่องมือเสริม Cisco IOS + SCP/SFTP Server
 
 📘 **คู่มือการใช้งานฉบับเต็ม:** [docs/USER_GUIDE.md](docs/USER_GUIDE.md) — ผลลัพธ์ทั้งหมดถูกบันทึกที่ `output/`, ไฟล์ input วางที่ `data/`
 🔄 **การอัปเดต & Channel (Stable/Beta):** [docs/UPDATE_GUIDE.md](docs/UPDATE_GUIDE.md)
@@ -28,9 +28,9 @@
 ### 🔄 ช่องรับอัปเดต (Stable vs Beta) และจัดการเวอร์ชัน
 
 - **`stable`** *(ค่าเริ่มต้น)*: รับเฉพาะ Release ตัวจริง ข้าม tag `-beta.` ทั้งหมด
-- **`beta`** *(opt-in)*: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมแสดงป้าย **BETA** ใน Web UI, เมนู CLI, `--status` และชื่อแอป
-- **สลับช่องอัปเดต**: รัน `python3 updater.py --channel beta --check` (หรือ `--channel stable`) หรือสลับใน Web UI (ต้องกดยืนยันก่อนเข้าสู่ Beta)
-- **สำหรับผู้พัฒนา**: **ห้ามแก้เลขเวอร์ชันด้วยมือ** — ใช้ `python3 ../scripts/bump_version.py <version>` ที่ root เพื่อแก้ทุกไฟล์พร้อมกัน (ดู [ne_version.py](ne_version.py))
+- **`beta`** *(opt-in)*: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมแสดงป้าย **BETA** ใน Native Desktop App, เมนู CLI, `--status` และชื่อแอป
+- **สลับช่องอัปเดต**: รัน `python3 updater.py --channel beta --check` (หรือ `--channel stable`) หรือสลับใน Native Desktop App (ต้องกดยืนยันก่อนเข้าสู่ Beta)
+- **สำหรับผู้พัฒนา**: **ห้ามแก้เลขเวอร์ชันด้วยมือ** — ใช้ `python3 ../scripts/bump_version.py <version>` ที่ root และรัน `python3 ../scripts/verify_and_pack.py` เพื่อทดสอบ 100% + repack แอพก่อน commit เสมอ (ดู [ne_version.py](ne_version.py))
 
 ---
 
@@ -203,7 +203,18 @@ python3 network_mapper.py -t 192.168.1.0/24 --no-public-ip   # โหมด Offl
 python3 network_mapper.py -i hik.csv -o hik_map.html
 ```
 
-**รายการโหมด `-m` ที่รองรับ:** `net` · `port` · `vuln` · `net-dev` · `win` · `sec` · `map` · `cisco` · `scp-server` · `lookup` · `full`
+**รายการโหมด `-m` ที่รองรับ:** `net` · `port` · `vuln` · `net-dev` · `win` · `sec` · `map` · `cisco` · `scp-server` · `lookup` · `toolkit` · `update` · `full`
+
+### 🧰 NE_Scan Engineering Toolkit (`toolkit_cli.py` / `ne_toolkit/`)
+รวมความสามารถ Pure Python ระดับวิศวกรรมเครือข่ายเพิ่มเติมโดยไม่พึ่ง external package:
+- **SNMP & MIB**: Offline MIB Database (20 โมดูล / 318 OIDs), `mib-walk`, `snmp-browser` (Get/GetNext/Walk/Set + SNMPv3 CLI), `mib-scan`, `sysmib`, `snmp-sweep`, `switch-map` (รองรับ Cisco `@vlan`), `subnets`, `tcp-reset` (`TCP-MIB`), `proxy-ping`, `health` (CPU/RAM/Interfaces), `oid-graph`
+- **DNS / WHOIS / IPAM**: `dns-whois`, `dns-struct`, `dns-audit` (SOA/NS/Glue/CNAME/MX/PTR), `ipam` (SQLite `data/ne_scan.sqlite` + VLSM/Binary/Hex ใน `lookup_tool.py`)
+- **Operations & Monitoring**: `ping` (RTT/Jitter), `trace` (macOS/Linux/Windows), `avail` (ICMP/TCP/SNMP Uptime), `syslog` (UDP/TCP), `traps` / `send-trap`, `netflow` v5, `cfg-diff` / `cfg-edit`, `tftp`, `wol`, `type7`
+
+```bash
+python3 toolkit_cli.py health 127.0.0.1
+python3 main.py -m toolkit -- mib-view sysDescr
+```
 
 ---
 
@@ -241,7 +252,7 @@ python3 report_generator.py -i vuln_report.json -o report.html
 ## 🔐 ความปลอดภัยของไฟล์สำคัญ (.gitignore) และชุดทดสอบ (Automated Tests)
 
 ### การป้องกันไฟล์ Sensitive ไม่ให้ถูก Commit
-`.gitignore` กำหนดกฎยกเว้นไฟล์สำคัญและไฟล์ runtime โดยอัตโนมัติ ได้แก่ `credential.json`, `**/credential.json`, `*.pem`, `logs`, `logs/`, `session-logs/`, `baseline/`, `*.log`, `*.zip`
+`.gitignore` กำหนดกฎยกเว้นไฟล์สำคัญและไฟล์ runtime โดยอัตโนมัติ ได้แก่ `credential.json`, `**/credential.json`, `*.pem`, `*.sqlite*`, `*.db`, `logs`, `logs/`, `session-logs/`, `baseline/`, `*.log`, `*.zip`
 
 ### การรันชุดทดสอบอัตโนมัติ (Mocked Unit Tests & Coverage Verification)
 ```bash

@@ -47,14 +47,14 @@ class TestBuildWinExe(unittest.TestCase):
             ext = src / "extras" / "CiscoIOS_v0.6" / "information"
             ext.mkdir(parents=True)
             (ext / "ok.txt").write_text("ok", encoding="utf-8")
-            for secret_name in ("credential.json", "remoteServer.json", "devices_ip.txt", "deploy_commands.txt", "scan.csv", "gui_server.state", "host.key", "oui_cache.json"):
+            for secret_name in ("credential.json", "remoteServer.json", "devices_ip.txt", "deploy_commands.txt", "scan.csv", "gui_server.state", "host.key", "oui_cache.json", "ne_scan.sqlite", "tmp.db"):
                 (ext / secret_name).write_text("secret", encoding="utf-8")
 
             stage = str(tmp / "stage")
             bwe.stage_clean_payload(str(src), stage)
             bwe.stage_clean_payload(str(src), stage)
             self.assertTrue(os.path.isfile(os.path.join(stage, "app_launcher.py")))
-            for excluded in ("credential.json", "remoteServer.json", "devices_ip.txt", "deploy_commands.txt", "scan.csv", "gui_server.state", "host.key", "oui_cache.json"):
+            for excluded in ("credential.json", "remoteServer.json", "devices_ip.txt", "deploy_commands.txt", "scan.csv", "gui_server.state", "host.key", "oui_cache.json", "ne_scan.sqlite", "tmp.db"):
                 self.assertFalse(
                     os.path.exists(os.path.join(stage, "extras", "CiscoIOS_v0.6", "information", excluded)),
                     msg=f"Sensitive file leaked into Windows staging: {excluded}",
@@ -71,7 +71,11 @@ class TestBuildWinExe(unittest.TestCase):
             )
             self.assertIn("NE_Scan_v2.7.0-beta.2026123001", cmd)
             self.assertIn("--onefile", cmd)
+            self.assertIn("--windowed", cmd)
             self.assertIn("--version-file", cmd)
+            self.assertIn("ne_scan_desktop", cmd)
+            self.assertIn("ne_desktop.main_window", cmd)
+            self.assertIn("PySide6.QtWebEngineCore", cmd)
 
     def test_build_windows_exe_and_main(self):
         with temp_cwd() as tmp:

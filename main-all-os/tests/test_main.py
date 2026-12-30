@@ -213,6 +213,12 @@ class TestMain(unittest.TestCase):
             main.main()
             self.assertIn("NE_Scan v", out.getvalue())
 
+        with mock.patch.object(sys, "argv", ["main.py", "-m", "toolkit", "--", "--help"]), \
+             mock.patch("main.clear_screen"), mock.patch("main.print_banner"), \
+             mock.patch("main.run_script", return_value=FakeCompletedProcess(0)) as m_run:
+            main.main()
+            m_run.assert_called_once_with("toolkit_cli.py", ["--help"])
+
         with mock.patch.object(sys, "argv", ["main.py", "-m", "cisco", "--unknown"]), suppress_output():
             with self.assertRaises(SystemExit):
                 main.main()
@@ -234,6 +240,7 @@ class TestMain(unittest.TestCase):
             "d", "",
             "e", "",
             "f", "",
+            "t", "",
             "u", "",
             "invalid", "",
             "0",

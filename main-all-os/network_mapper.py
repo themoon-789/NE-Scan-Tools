@@ -42,6 +42,8 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 from ne_paths import out_path, find_inputs
 import mac_ip_db
+from ne_toolkit.net_utils import normalize_mac
+from ne_toolkit.tools_snmp import subnet_list, switch_port_mapper
 
 try:
     from ne_version import APP_VERSION
@@ -1326,8 +1328,13 @@ def print_ascii_topology(topo):
                 host_col = f"{Colors.DIM}{host_short:<18}{Colors.RESET}"
                 rtt_col = f" {Colors.DIM}{h['rtt_ms']}ms{Colors.RESET}" if h.get("rtt_ms") is not None else ""
                 local_badge = f" {Colors.YELLOW}{Colors.BOLD}★ THIS MACHINE{Colors.RESET}" if h.get("is_local") else ""
+                sw_badge = (
+                    f" {Colors.BLUE}[{h.get('if_name') or h.get('switch_port')}/V{h.get('vlan', '?')}]{Colors.RESET}"
+                    if (h.get("switch_port") or h.get("vlan"))
+                    else ""
+                )
                 ports_col = _format_ports_cli(h.get("open_ports", []))
-                print(f"{child_indent}{h_branch} {ip_col} {mac_col} {vend_col} {host_col}{rtt_col}{ports_col}{local_badge}")
+                print(f"{child_indent}{h_branch} {ip_col} {mac_col} {vend_col} {host_col}{rtt_col}{sw_badge}{ports_col}{local_badge}")
 
     print(f"\n{Colors.CYAN}{'─' * 76}{Colors.RESET}")
     role_parts = []
@@ -2566,6 +2573,9 @@ function renderInspector(n) {
     ["Latency", n.rtt_ms != null ? n.rtt_ms + " ms" : "-", ""],
     ["Status", n.status || "Online", ""]
   ];
+  if (n.switch_port || n.if_name) rows.push(["Switch Port", (n.if_name || "-") + (n.switch_port ? " (#" + n.switch_port + ")" : ""), ""]);
+  if (n.vlan) rows.push(["VLAN", String(n.vlan), ""]);
+  if (n.port_speed && n.port_speed !== "-") rows.push(["Port Speed", n.port_speed, ""]);
   rows.forEach(([k, v, cls]) => {
     const dk = document.createElement("div");
     dk.className = "field-k";
@@ -2916,6 +2926,72 @@ def export_topology_json(topo, filename):
     return filename
 
 
+def enrich_topology_snmp(
+    topo,
+    *,
+    switch_ip="",
+    router_ip="",
+    community="public",
+    port=161,
+    include_switch_map=True,
+    include_routes=True,
+    client=None,
+):
+    """เสริมข้อมูล Topology ด้วย Switch Port/VLAN (BRIDGE/Q-BRIDGE-MIB) และ Router Subnets"""
+    if not topo or not isinstance(topo, dict):
+        return topo
+    meta = topo.setdefault("meta", {})
+    nodes = topo.get("nodes", [])
+    gw_ip = router_ip.strip() or (meta.get("gateway_ip") or "")
+
+    if include_switch_map and switch_ip.strip():
+        try:
+            sw_res = switch_port_mapper(
+                switch_ip.strip(),
+                community=community,
+                router_ip=gw_ip,
+                port=port,
+                cisco_vlan_indexing=True,
+                client=client,
+            )
+            mappings = sw_res.get("rows", [])
+            meta["switch_mappings"] = mappings
+            by_mac = {}
+            by_ip = {}
+            for m in mappings:
+                try:
+                    by_mac[normalize_mac(m["mac"])] = m
+                except Exception:
+                    pass
+                if m.get("ip"):
+                    by_ip[m["ip"]] = m
+            for node in nodes:
+                hit = None
+                if node.get("mac") and node["mac"] != "N/A":
+                    try:
+                        hit = by_mac.get(normalize_mac(node["mac"]))
+                    except Exception:
+                        hit = None
+                if hit is None and node.get("ip"):
+                    hit = by_ip.get(node["ip"])
+                if hit is not None:
+                    node["switch_port"] = hit.get("switch_port")
+                    node["if_name"] = hit.get("if_name", "")
+                    node["vlan"] = hit.get("vlan", "")
+                    node["port_speed"] = hit.get("speed", "-")
+        except Exception as exc:
+            meta["switch_map_error"] = str(exc)
+
+    if include_routes and gw_ip:
+        try:
+            rt_res = subnet_list(gw_ip, community=community, port=port, client=client)
+            meta["routes"] = rt_res.get("rows", [])
+        except Exception as exc:
+            meta["routes_error"] = str(exc)
+
+    return topo
+
+
 def export_mermaid_file(topo, filename):
     filename = out_path(filename)
     content = generate_mermaid(topo)
@@ -3103,6 +3179,11 @@ Examples:
     parser.add_argument("--no-public-ip", action="store_true", help="ไม่ต้องตรวจสอบ Public IP (โหมด Offline)")
     parser.add_argument("--threads", type=int, default=100, help="จำนวน threads สำหรับสแกน (default: 100)")
     parser.add_argument("--no-open", action="store_true", help="ไม่ต้องเปิด Web Browser อัตโนมัติ")
+    parser.add_argument("--snmp-community", default="public", help="SNMP Community สำหรับเสริมข้อมูล Switch/Router")
+    parser.add_argument("--switch-ip", default="", help="IP ของ Switch สำหรับแมปพอร์ต/VLAN (SNMP)")
+    parser.add_argument("--router-ip", default="", help="IP ของ Router สำหรับดึง Subnet/Route (SNMP)")
+    parser.add_argument("--switch-map", action="store_true", help="เสริมข้อมูล Switch Port/VLAN บนแผนผัง")
+    parser.add_argument("--routes", action="store_true", help="ดึงเส้นทาง Subnet จาก Router บนแผนผัง")
 
     args = parser.parse_args()
 
@@ -3122,6 +3203,15 @@ Examples:
                     print(f"  {Colors.YELLOW}⚠️  ไม่พบข้อมูลอุปกรณ์ในไฟล์ {args.input}{Colors.RESET}")
                     sys.exit(1)
                 topo = build_topology_data(hosts, meta=extra_meta)
+            if args.switch_map or args.routes or args.switch_ip or args.router_ip:
+                enrich_topology_snmp(
+                    topo,
+                    switch_ip=args.switch_ip,
+                    router_ip=args.router_ip,
+                    community=args.snmp_community,
+                    include_switch_map=bool(args.switch_map or args.switch_ip),
+                    include_routes=bool(args.routes or args.router_ip),
+                )
             _save_and_present(
                 topo,
                 html_path=args.output,
@@ -3145,6 +3235,15 @@ Examples:
             online_oui=args.online_oui,
         )
         if topo:
+            if args.switch_map or args.routes or args.switch_ip or args.router_ip:
+                enrich_topology_snmp(
+                    topo,
+                    switch_ip=args.switch_ip,
+                    router_ip=args.router_ip,
+                    community=args.snmp_community,
+                    include_switch_map=bool(args.switch_map or args.switch_ip),
+                    include_routes=bool(args.routes or args.router_ip),
+                )
             _save_and_present(
                 topo,
                 html_path=args.output,

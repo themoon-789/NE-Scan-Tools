@@ -49,6 +49,34 @@ class TestNetDeviceAudit(unittest.TestCase):
             net_device_audit.main()
             m_audit.assert_called_once_with("10.0.0.1")
 
+    def test_snmp_dictionary_audit_and_extended_cli(self):
+        from ne_toolkit import snmp
+        cands = net_device_audit._build_dict_candidates(["admin", "admin"], permute=True)
+        self.assertIn("ADMIN123", [x.upper() for x in cands])
+
+        with snmp.SnmpAgent(
+            ro_communities=("public",),
+            rw_communities=("private",),
+            mib={(1, 3, 6, 1, 2, 1, 1, 6, 0): snmp.OctetString("DC-1"), (1, 3, 6, 1, 2, 1, 1, 1, 0): snmp.OctetString("RTR")},
+        ) as agent:
+            port = agent.bound_port
+            assert port is not None
+            findings = net_device_audit.snmp_dictionary_audit(
+                "127.0.0.1", wordlist=["public", "private"], port=port, test_rw=True, permute=False
+            )
+            self.assertEqual(len(findings), 2)
+            by_comm = {f["community"]: f["access"] for f in findings}
+            self.assertEqual(by_comm["public"], "RO")
+            self.assertEqual(by_comm["private"], "RW")
+
+            with suppress_output() as (out, _):
+                net_device_audit.main(["-t", "127.0.0.1", "--dict", "--test-rw", "--port", str(port)])
+                self.assertIn("SNMP Dictionary Audit", out.getvalue())
+
+            with mock.patch("net_device_audit.snmp_sweep", return_value={"summary": "swept 1"}) as m_swp, suppress_output():
+                net_device_audit.main(["-t", "127.0.0.1", "--sweep", "--port", str(port)])
+                m_swp.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

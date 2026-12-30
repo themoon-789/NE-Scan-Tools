@@ -12,6 +12,7 @@ permissions:
 env:
   PYTHONUTF8: "1"
   PYTHONIOENCODING: "utf-8"
+  QT_QPA_PLATFORM: offscreen
 
 jobs:
   verify-release:
@@ -35,6 +36,12 @@ jobs:
       - name: Verify internal version consistency
         if: "!startsWith(github.ref, 'refs/tags/v')"
         run: python scripts/bump_version.py --check
+
+      - name: Install Linux Qt runtime libraries & PySide6
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+          python -m pip install --upgrade pip "PySide6>=6.7"
 
       - name: Run unit tests & 100% function coverage gate
         working-directory: main-all-os
@@ -110,9 +117,12 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install PySide6 & PyInstaller
+        run: python3 -m pip install --upgrade pip "PySide6>=6.7" pyinstaller
+
       - name: Build macOS NE_Scan.app & .dmg
         run: |
-          python3 packaging/macos/build_mac_app.py --dmg
+          python3 packaging/macos/build_mac_app.py --mode pyinstaller --dmg
           plutil -lint mac-os/NE_Scan.app/Contents/Info.plist
           ls -lh mac-os/NE_Scan_v*.dmg
 
@@ -135,8 +145,8 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PyInstaller
-        run: python -m pip install --upgrade pip pyinstaller
+      - name: Install PySide6 & PyInstaller
+        run: python -m pip install --upgrade pip "PySide6>=6.7" pyinstaller
 
       - name: Build Windows NE_Scan .exe
         shell: pwsh

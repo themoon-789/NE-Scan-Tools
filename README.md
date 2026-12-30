@@ -15,7 +15,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 <p align="center">
   <a href="#get-it"><b>Get it</b></a> &nbsp;&nbsp;
-  <a href="#webui">Web UI</a> &nbsp;&nbsp;
+  <a href="#desktop">Desktop App</a> &nbsp;&nbsp;
   <a href="#topology">Topology</a> &nbsp;&nbsp;
   <a href="#security">Security</a> &nbsp;&nbsp;
   <a href="#compare">Compare</a> &nbsp;&nbsp;
@@ -35,7 +35,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 ## เบา เร็ว และไร้ External Dependencies
 
-ถ้าคุณเบื่อเครื่องมือสแกนเครือข่ายที่ต้องติดตั้ง Java, Electron หรือไลบรารีเป็นร้อยตัว **NE_Scan** เขียนด้วย **Python 3.11+ Standard Library ล้วน (0 External Core Dependencies)** เปิดใช้งานได้ทันทีทั้ง **Offline Desktop Web UI** และ **Interactive CLI**
+ถ้าคุณเบื่อเครื่องมือสแกนเครือข่ายที่ต้องติดตั้ง Java หรือ Electron หนักๆ **NE_Scan** ใช้แกน **Python 3.11+ Standard Library ล้วน (0 External CLI Dependencies)** คู่กับ **Standalone Native Desktop App (`PySide6 / Qt 6`)** เปิดหน้าต่างโปรแกรมจริงโดยไม่ต้องเปิด Browser และไม่มี HTTP Server ภายใน
 
 <p>
 <picture>
@@ -46,11 +46,11 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 </picture>
 </p>
 
-<a id="webui"></a>
+<a id="desktop"></a>
 
-## หน้าจอ Offline Desktop Web UI
+## Standalone Native Desktop App (PySide6 / Qt 6)
 
-กดปุ่มเดียวเปิด Dashboard บนเบราว์เซอร์แบบ **Local-only (`127.0.0.1`)** ใช้งานได้แม้ไม่มีอินเทอร์เน็ต สแกนเครือข่าย พอร์ต ช่องโหว่ วาดแผนผัง ดู OUI และกดอัปเดต **Stable / Beta** ได้จากหน้าเดียว
+เปิดหน้าต่างโปรแกรม Native แท้บน macOS, Windows และ Linux พร้อม **Infinity (`∞`) branding**, สวิตช์ธีม **System / Dark / Light**, **Menu Bar / System Tray** (ปิดหน้าต่างแล้วยังทำงานพื้นหลังได้), **Embedded Console** (`scp_server.py`, `monitor.py`) และ **OS Terminal Launchers** — **ไม่มี HTTP Server และไม่เปิด Browser** พร้อมครบทุกเครื่องมือเทียบเท่า CLI ทั้ง 12 หน้า และสวิตช์อัปเดต **Stable / Beta**
 
 <p align="center">
   <img src="docs/pictures/webui-real.png" width="100%" alt="NE_Scan Offline Desktop Web UI Dashboard running on localhost showing Local IP, Default Subnet, 2,040 OUI Database, IP Intelligence, Quick Actions, and Stable/Beta App Update controls.">
@@ -87,7 +87,7 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 </picture>
 </p>
 
-- **Loopback & CSRF Protection**: Web UI bind เฉพาะ `127.0.0.1` พร้อมตรวจ `Host` header, `Content-Security-Policy` และ `X-NEScan-Token` ทุกคำขอ `POST /api/*`
+- **In-Process Standalone Desktop**: แอพ Native (`ne_scan_desktop.py` + `ne_desktop/`) เรียกโค้ดสแกนในโปรเซสผ่าน `QThreadPool` — ไม่เปิดพอร์ตฟัง HTTP และไม่เด้งเข้า Browser
 - **Safe Output & Reports**: บังคับ path ให้อยู่ภายในโฟลเดอร์ที่อนุญาตด้วย `os.path.realpath`, escape HTML ป้องกัน Stored XSS และป้องกัน CSV Formula Injection
 - **Owner-Locked Updater**: `updater.py` ตรวจเจ้าของ repo (`themoon-789`) + `--ff-only` บน git working tree ที่สะอาด พร้อมไฟล์ `SHA256SUMS.txt` และ CycloneDX SBOM ใน Release
 - **SSH & Secret Hygiene**: Cisco Toolkit ใช้ `RejectPolicy` สำหรับ SSH host key พร้อมลบ credential ออกจาก session log และมี CI secret guard กันไฟล์สำคัญหลุดเข้า Git
@@ -116,13 +116,14 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 - **IP / MAC / OUI / Subnet Lookup** (`lookup_tool.py`, `mac_ip_db.py`) — ฐานข้อมูลกลาง 2,040 OUI / 69 vendors รองรับ MAC แบบ Cisco dotted, IPv4/IPv6 RFC, Wildcard Mask และ `--update-oui`
 - **HTML Dashboard Report** (`report_generator.py`) — แปลง JSON ผลสแกนเป็นรายงาน HTML แบบ Interactive ได้ในคลิกเดียว
 - **Cisco IOS Toolkit & SCP/SFTP Server** (`extras/CiscoIOS_v0.6/`, `extras/siraspaces/scp_server.py`) — จัดการ Baseline, Upgrade, ACL, Monitor และรับ-ส่งไฟล์ IOS/IOS-XE/NX-OS
+- **NE_Scan Engineering Toolkit** (`ne_toolkit/` & `toolkit_cli.py`) — ชุดเครื่องมือวิศวกรรมเครือข่ายแบบ Zero-dependency รวม **SNMPv1/v2c/v3 + Offline MIB DB** (`20` โมดูล / `318` OIDs), **Switch Port Mapper** (รองรับ Cisco `@vlan`), **Router Subnet List**, **DNS Structure / Audit / WHOIS**, **SQLite IPAM** (`data/ne_scan.sqlite`), **Syslog / SNMP Trap / NetFlow v5** collectors, **TFTP Server**, **Config Diff / Archive**, **Wake-on-LAN**, **Cisco Type-7**, **All-OS Ping RTT/Jitter & Traceroute** พร้อมกราฟ SVG ใน Web UI
 
 <details>
 <summary>📋 ตารางเครื่องมือทั้งหมดใน <code>main-all-os/</code> (กดเพื่อขยายดูรายการ 1–F และ U)</summary>
 
 | # | เครื่องมือ | ไฟล์ (`main-all-os/`) | ความสามารถ |
 |---|---|---|---|
-| — | 🖥️ Desktop Web UI | `ne_scan_gui.py` | หน้า Dashboard แบบ Offline (`127.0.0.1` + CSRF token) พร้อมสวิตช์ Stable/Beta |
+| — | 🖥️ Native Desktop App | `ne_scan_desktop.py` / `ne_desktop/` | แอพ Standalone Native (PySide6 / Qt 6, System/Dark/Light, System Tray, 12 หน้าเทียบเท่า CLI) |
 | 1 | 🌐 Network Scanner | `network_scanner.py` | ค้นหา IP / MAC / Vendor / Device Type / OS |
 | 2 | 🔍 Port Scanner | `port_scanner.py` | สแกน TCP & UDP + Service / Banner (`Proxmox`, `Ollama`, `Tailscale`, `WireGuard`) |
 | 3 | 🛡️ Vulnerability Scan | `vuln_scanner.py` | Default Creds, Headers, SSL/TLS, RTSP, CVEs |
@@ -138,6 +139,7 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 | D | 📦 SCP/SFTP Server | `extras/siraspaces/scp_server.py` | เซิร์ฟเวอร์ SCP/SFTP สำหรับ Cisco IOS/IOS-XE/NX-OS |
 | E | 🔎 IP/MAC/Subnet Lookup | `lookup_tool.py` | ฐานข้อมูลกลาง `mac_ip_db.py` (2,040 OUI / 69 vendors, `--update-oui`) |
 | F | 🔒 Security Monitor | `security_monitor.py` | ตรวจ Webcam/Mic & Failed Logon (Windows) |
+| T | 🧰 NE Engineering Kit | `toolkit_cli.py` / `ne_toolkit/` | SNMP/MIB, Switch Map (`@vlan`), Subnet List, DNS/WHOIS, IPAM (SQLite), Syslog/Trap/NetFlow, TFTP, Config Diff, WoL, Type-7, Ping/Trace |
 | U | 🔄 App Updater | `updater.py` | ตรวจสอบและอัปเดตแอปผ่าน Git/GitHub (`--check` / `--apply` / `--status` / `--channel`) |
 
 </details>
@@ -192,7 +194,7 @@ pip install -r main-all-os/extras/siraspaces/requirements.txt
 NE_Scan/
 ├── README.md          ← หน้าหลักนี้ (ภาพรวมและทางลัดทุก OS)
 ├── docs/pictures/     ← ภาพกราฟิก SVG และภาพหน้าจอ PNG จาก Web UI จริง
-├── main-all-os/       ← โค้ดหลัก All-OS ครบชุด (CLI, Offline Web UI, `ne_version.py`, DB, Cisco/SCP, Tests, Docs)
+├── main-all-os/       ← โค้ดหลัก All-OS ครบชุด (CLI, Offline Web UI, `ne_toolkit/`, `ne_version.py`, DB, Cisco/SCP, Tests, Docs)
 ├── mac-os/            ← ตัวเปิดและสคริปต์ติดตั้งสำหรับ macOS (.command, install_mac.sh, update_mac.sh)
 ├── windows/           ← ตัวเปิดและสคริปต์ติดตั้งสำหรับ Windows 10/11 (.bat, .vbs, install_windows.ps1)
 ├── packaging/         ← สคริปต์สร้างตัวติดตั้งและแพ็กเกจ (macos/build_mac_app.py, windows/build_win_exe.py, homebrew/)

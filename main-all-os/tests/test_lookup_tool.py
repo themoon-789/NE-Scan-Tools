@@ -91,6 +91,12 @@ class TestLookupTool(unittest.TestCase):
             lt.main([])
             m_loop.assert_called_once()
 
+        with mock.patch("mac_ip_db.socket.gethostbyaddr", return_value=("host.lan", [], ["10.0.0.1"])), suppress_output() as (out, _):
+            lt.main(["10.0.0.1", "--mask", "255.255.255.0", "--vlsm", "4", "--ptr"])
+            txt = out.getvalue()
+            self.assertIn("VLSM Child Subnets", txt)
+            self.assertIn("host.lan", txt)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -9,7 +9,7 @@ from tests.helpers import suppress_output, temp_cwd
 
 
 class TestAppLauncher(unittest.TestCase):
-    def test_version_cli_gui_and_run_module_modes(self):
+    def test_version_cli_desktop_and_run_module_modes(self):
         with suppress_output() as (out, _):
             app_launcher.main(["--version"])
             self.assertIn("All-OS Edition", out.getvalue())
@@ -23,9 +23,9 @@ class TestAppLauncher(unittest.TestCase):
             app_launcher.main(["--cli"])
             m_cli.assert_called_once_with([])
 
-        with mock.patch("app_launcher.ne_scan_gui.run_gui") as m_gui:
-            app_launcher.main(["--port", "9099", "--no-open"])
-            m_gui.assert_called_once_with(port=9099, open_browser=False)
+        with mock.patch("app_launcher.ne_scan_desktop.run_desktop_app") as m_gui:
+            app_launcher.main(["--theme", "dark"])
+            m_gui.assert_called_once_with(theme="dark")
 
         with temp_cwd() as tmp:
             sub = tmp / "extras" / "tool.py"

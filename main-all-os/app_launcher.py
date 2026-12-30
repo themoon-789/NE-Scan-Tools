@@ -5,10 +5,9 @@ NE_Scan — Unified All-OS Application Launcher
 จุดเริ่มต้นเดียวสำหรับ macOS (.app), Windows (.exe/.bat/.vbs) และ Linux (.sh/.desktop)
 
 Usage:
-    python3 app_launcher.py                    # เปิด Desktop Web UI (ค่าเริ่มต้น)
+    python3 app_launcher.py                    # เปิด Standalone Native Desktop App (ค่าเริ่มต้น)
+    python3 app_launcher.py --theme dark       # เปิด Desktop App ด้วยธีมที่กำหนด
     python3 app_launcher.py --cli              # เปิด Terminal CLI (main.py)
-    python3 app_launcher.py --port 8765        # กำหนดพอร์ต Web UI
-    python3 app_launcher.py --no-open          # เปิด Web UI โดยไม่เด้ง Browser
     python3 app_launcher.py --version          # แสดงเวอร์ชัน
 """
 
@@ -20,12 +19,12 @@ import sys
 import mac_ip_db
 import main as ne_main
 import ne_paths
-import ne_scan_gui
+import ne_scan_desktop
 import ne_version
 
 
 def _run_bundled_module(module_relpath, extra_args=None):
-    """รันสคริปต์ย่อยภายใน bundle (ใช้เมื่อรันจาก PyInstaller .exe)"""
+    """รันสคริปต์ย่อยภายใน bundle (ใช้เมื่อรันจาก PyInstaller frozen binary)"""
     if (
         not module_relpath
         or "\x00" in module_relpath
@@ -64,8 +63,12 @@ def main(argv=None):
         description="NE_Scan All-OS Application Launcher (macOS / Windows / Linux)"
     )
     parser.add_argument("--cli", action="store_true", help="เปิดโหมด Terminal Interactive CLI")
-    parser.add_argument("--port", type=int, default=8765, help="พอร์ตสำหรับ Desktop Web UI (default: 8765)")
-    parser.add_argument("--no-open", action="store_true", help="ไม่ต้องเปิด Web Browser อัตโนมัติ")
+    parser.add_argument(
+        "--theme",
+        choices=["system", "dark", "light"],
+        default=None,
+        help="โหมดธีมสำหรับ Standalone Native Desktop App (system/dark/light)",
+    )
     parser.add_argument("-V", "--version", action="store_true", help="แสดงเวอร์ชันโปรแกรม")
     args = parser.parse_args(raw_argv)
 
@@ -80,7 +83,7 @@ def main(argv=None):
         ne_main.main([])
         return
 
-    ne_scan_gui.run_gui(port=args.port, open_browser=not args.no_open)
+    ne_scan_desktop.run_desktop_app(theme=args.theme)
 
 
 if __name__ == "__main__":

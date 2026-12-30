@@ -34,7 +34,7 @@ import ne_version  # noqa: E402
 
 CORE_ROOT_MODULES = [
     "app_launcher",
-    "ne_scan_gui",
+    "ne_scan_desktop",
     "main",
     "ne_paths",
     "ne_version",
@@ -52,6 +52,70 @@ CORE_ROOT_MODULES = [
     "bcast_simple",
     "broadcast_monitor",
     "network_mapper",
+    "toolkit_cli",
+]
+
+TOOLKIT_SUBMODULES = [
+    "ne_toolkit",
+    "ne_toolkit.models",
+    "ne_toolkit.db",
+    "ne_toolkit.mibs",
+    "ne_toolkit.snmp",
+    "ne_toolkit.dns_whois",
+    "ne_toolkit.tftp",
+    "ne_toolkit.syslog",
+    "ne_toolkit.netflow",
+    "ne_toolkit.net_utils",
+    "ne_toolkit.tools_snmp",
+    "ne_toolkit.tools_ipam_dns",
+    "ne_toolkit.tools_ops",
+]
+
+DESKTOP_SUBMODULES = [
+    "ne_desktop",
+    "ne_desktop.theme",
+    "ne_desktop.workers",
+    "ne_desktop.widgets",
+    "ne_desktop.topology_view",
+    "ne_desktop.report_viewer",
+    "ne_desktop.toolkit_tabs",
+    "ne_desktop.main_window",
+]
+
+QT_HIDDEN_IMPORTS = [
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
+]
+
+QT_EXCLUDES = [
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtWebEngineQuick",
+    "PySide6.QtQuick",
+    "PySide6.QtQml",
+    "PySide6.Qt3DCore",
+    "PySide6.Qt3DRender",
+    "PySide6.QtMultimedia",
+    "PySide6.QtPdf",
+    "PySide6.QtSql",
+    "PySide6.QtCharts",
+    "PySide6.QtDataVisualization",
+    "PySide6.QtSensors",
+    "PySide6.QtBluetooth",
+    "PySide6.QtPositioning",
+    "PySide6.QtLocation",
+    "PySide6.QtNfc",
+    "PySide6.QtRemoteObjects",
+    "PySide6.QtScxml",
+    "PySide6.QtStateMachine",
+    "PySide6.QtTextToSpeech",
+    "PySide6.QtWebSockets",
+    "PySide6.QtXml",
+    "PySide6.QtDesigner",
+    "PySide6.QtHelp",
+    "PySide6.QtTest",
 ]
 
 IGNORE_NAMES = (
@@ -61,6 +125,7 @@ IGNORE_NAMES = (
     "gui_launch.log", "gui_server.state",
     "*.pem", "*.key", "*.p12", "*.pfx",
     "*.log", "*.csv", "*.state", "*.tmp", "*.bak",
+    "*.db", "*.sqlite", "*.sqlite-*",
     "logs", "session-logs", "baseline",
 )
 
@@ -158,7 +223,7 @@ def stage_clean_payload(src_root, stage_dir):
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(stage_dir, doc_name))
 
-    for folder in ("data", "docs", "extras"):
+    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
         src_folder = os.path.join(src_root, folder)
         if os.path.isdir(src_folder):
             shutil.copytree(
@@ -190,7 +255,7 @@ def build_pyinstaller_command(
         "--noconfirm",
         "--clean",
         "--onefile",
-        "--console",
+        "--windowed",
         "--name",
         exe_stem,
         "--distpath",
@@ -213,12 +278,18 @@ def build_pyinstaller_command(
         if os.path.isfile(py_file):
             cmd.extend(["--add-data", f"{py_file}{os.pathsep}."])
 
+    for tk_mod in TOOLKIT_SUBMODULES + DESKTOP_SUBMODULES + QT_HIDDEN_IMPORTS:
+        cmd.extend(["--hidden-import", tk_mod])
+
+    for exc_mod in QT_EXCLUDES:
+        cmd.extend(["--exclude-module", exc_mod])
+
     for extra_file in ("README.md", "LICENSE"):
         path = os.path.join(stage_dir, extra_file)
         if os.path.isfile(path):
             cmd.extend(["--add-data", f"{path}{os.pathsep}."])
 
-    for folder in ("data", "docs", "extras"):
+    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
         folder_path = os.path.join(stage_dir, folder)
         if os.path.isdir(folder_path):
             cmd.extend(["--add-data", f"{folder_path}{os.pathsep}{folder}"])

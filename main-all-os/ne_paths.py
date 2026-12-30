@@ -21,12 +21,20 @@ def get_bundle_dir():
 
 
 def get_base_dir():
-    """คืนค่าโฟลเดอร์หลักสำหรับเก็บ data/ และ output/ (รองรับ NE_SCAN_HOME และ .exe)"""
+    """คืนค่าโฟลเดอร์หลักสำหรับเก็บ data/ และ output/ (รองรับ NE_SCAN_HOME, .app และ .exe)"""
     custom = os.environ.get("NE_SCAN_HOME", "").strip()
     if custom:
         return os.path.abspath(custom)
     if getattr(sys, "frozen", False):
         exe_dir = os.path.dirname(os.path.abspath(sys.executable))
+        contents_dir = os.path.dirname(exe_dir)
+        if os.path.basename(exe_dir) == "MacOS" and os.path.basename(contents_dir) == "Contents":
+            app_bundle = os.path.dirname(contents_dir)
+            app_parent = os.path.dirname(app_bundle)
+            dev_core = os.path.abspath(os.path.join(app_parent, "..", "main-all-os"))
+            if os.path.isdir(dev_core):
+                return dev_core
+            return os.path.join(os.path.expanduser("~"), "Documents", "NE_Scan")
         if os.access(exe_dir, os.W_OK):
             return exe_dir
         return os.path.join(os.path.expanduser("~"), "Documents", "NE_Scan")

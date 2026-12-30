@@ -25,6 +25,13 @@ class TestNePaths(unittest.TestCase):
                 with mock.patch("ne_paths.os.access", return_value=False):
                     self.assertTrue(ne_paths.get_base_dir().endswith(os.path.join("Documents", "NE_Scan")))
 
+            with mock.patch.object(sys, "frozen", True, create=True), \
+                 mock.patch.object(sys, "executable", "/Applications/NE_Scan.app/Contents/MacOS/NE_Scan"):
+                with mock.patch("ne_paths.os.path.isdir", return_value=False):
+                    self.assertTrue(ne_paths.get_base_dir().endswith(os.path.join("Documents", "NE_Scan")))
+                with mock.patch("ne_paths.os.path.isdir", return_value=True):
+                    self.assertEqual(ne_paths.get_base_dir(), os.path.abspath("/main-all-os"))
+
         with mock.patch.dict(os.environ, {"NE_SCAN_HOME": "/tmp/custom_ne_scan"}):
             self.assertEqual(ne_paths.get_base_dir(), os.path.abspath("/tmp/custom_ne_scan"))
 

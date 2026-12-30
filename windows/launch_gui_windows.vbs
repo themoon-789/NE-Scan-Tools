@@ -1,4 +1,4 @@
-' Launch NE_Scan Desktop Web UI silently on Windows (no black CMD window)
+' Launch NE_Scan Standalone Native Desktop App silently on Windows (no black CMD window)
 Set fso = CreateObject("Scripting.FileSystemObject")
 winDir = fso.GetParentFolderName(WScript.ScriptFullName)
 repoRoot = fso.GetParentFolderName(winDir)

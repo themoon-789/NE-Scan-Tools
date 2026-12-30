@@ -69,6 +69,7 @@ REQUIRED_SCRIPTS = {
     "windows_audit.py": "Windows Security Audit",
     "security_monitor.py": "Privacy & Security Monitor (Windows)",
     "network_mapper.py": "Network Topology Mapper (สแกนและสร้างแผนผังเครือข่าย)",
+    "toolkit_cli.py": "NE_Scan Engineering Toolkit (SNMP/MIB/DNS/IPAM/Syslog/NetFlow/Diag)",
 }
 
 
@@ -215,6 +216,7 @@ def show_main_menu():
             ("C", "🖧  Cisco IOS Toolkit", os.path.join("extras", "CiscoIOS_v0.6", "main.py"), "จัดการอุปกรณ์ Cisco IOS/IOS-XE"),
             ("D", "📦 SCP/SFTP Server", os.path.join("extras", "siraspaces", "scp_server.py"), "เซิร์ฟเวอร์ SCP/SFTP สำหรับ Cisco (siraspaces)"),
             ("E", "🔎 IP/MAC Lookup", "lookup_tool.py", "ค้นหา IP/CIDR/MAC/Vendor & อัปเดต OUI DB"),
+            ("T", "🧰 NE Engineering Kit", "toolkit_cli.py", "SNMP/MIB, DNS/WHOIS, IPAM, Syslog/Trap, NetFlow, TFTP"),
             ("U", "🔄 Check & Update App", "updater.py", "ตรวจสอบและอัปเดตเวอร์ชันผ่าน Git/GitHub"),
         ]),
     ]
@@ -467,6 +469,7 @@ Modes (-m):
   cisco       Cisco IOS/IOS-XE Toolkit
   scp-server  SCP/SFTP Server (siraspaces)
   lookup      IP / MAC / OUI / Subnet Lookup & OUI Updater
+  toolkit     NE_Scan Engineering Toolkit (SNMP/MIB/DNS/IPAM/Syslog/NetFlow)
   update      Check or apply app update via Git/GitHub
   full        Port + Vuln scan (default)
         """
@@ -474,7 +477,7 @@ Modes (-m):
     parser.add_argument('-V', '--version', action='store_true', help='แสดงเวอร์ชันโปรแกรมและฐานข้อมูล')
     parser.add_argument('-t', '--target', help='Target IP หรือ Subnet (เช่น 192.168.1.1 หรือ 192.168.1.0/24)')
     parser.add_argument('-m', '--mode', default='full',
-                        choices=['net', 'port', 'vuln', 'net-dev', 'win', 'sec', 'full', 'map', 'cisco', 'scp-server', 'lookup', 'update'],
+                        choices=['net', 'port', 'vuln', 'net-dev', 'win', 'sec', 'full', 'map', 'cisco', 'scp-server', 'lookup', 'toolkit', 'update'],
                         help='โหมดการสแกน (default: full)')
 
     args, extra_args = parser.parse_known_args()
@@ -484,7 +487,7 @@ Modes (-m):
 
     if extra_args and extra_args[0] == "--":
         extra_args = extra_args[1:]
-    if extra_args and args.mode not in ('scp-server', 'lookup', 'update'):
+    if extra_args and args.mode not in ('scp-server', 'lookup', 'toolkit', 'update'):
         parser.error(f"unrecognized arguments: {' '.join(extra_args)}")
 
     if platform.system().lower() == "windows":
@@ -493,7 +496,7 @@ Modes (-m):
     clear_screen()
     print_banner()
 
-    if args.target or args.mode in ('win', 'sec', 'map', 'cisco', 'scp-server', 'lookup', 'update'):
+    if args.target or args.mode in ('win', 'sec', 'map', 'cisco', 'scp-server', 'lookup', 'toolkit', 'update'):
         # ─── CLI Mode ─────────────────────────────────────────────
         target = args.target
         mode = args.mode
@@ -524,6 +527,9 @@ Modes (-m):
         elif mode == 'lookup':
             lookup_args = list(extra_args) if extra_args else ([target] if target else [])
             result = run_script("lookup_tool.py", lookup_args)
+        elif mode == 'toolkit':
+            toolkit_args = list(extra_args) if extra_args else ([target] if target else [])
+            result = run_script("toolkit_cli.py", toolkit_args)
         elif mode == 'update':
             result = run_script("updater.py", list(extra_args) if extra_args else ["--check"])
         elif mode == 'full':
@@ -542,7 +548,7 @@ Modes (-m):
         while True:
             show_main_menu()
             choice = input(
-                f"\n  {Colors.BOLD}เลือก [{Colors.CYAN}0-9 / A-F / U{Colors.RESET}{Colors.BOLD}]: {Colors.RESET}").strip().upper()
+                f"\n  {Colors.BOLD}เลือก [{Colors.CYAN}0-9 / A-F / T / U{Colors.RESET}{Colors.BOLD}]: {Colors.RESET}").strip().upper()
 
             if choice == '0':
                 print(f"\n{Colors.CYAN}  👋 ขอบคุณที่ใช้งาน NE_Scan!{Colors.RESET}\n")
@@ -605,6 +611,9 @@ Modes (-m):
 
             elif choice == 'F':
                 _run_menu_script("security_monitor.py")
+
+            elif choice == 'T':
+                _run_menu_script("toolkit_cli.py")
 
             elif choice == 'U':
                 _run_menu_script("updater.py", ["--check"])

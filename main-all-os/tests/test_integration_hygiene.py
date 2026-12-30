@@ -29,6 +29,9 @@ class TestIntegrationHygiene(unittest.TestCase):
             "baseline/device.json",
             "my_key.pem",
             "archive.zip",
+            "data/ne_scan.sqlite",
+            "foo.db",
+            "foo.sqlite-wal",
             "network_map_test.html",
             "network_map_test.mmd",
             "sample_report.html",
@@ -93,14 +96,15 @@ sys.path.insert(0, str(repo.parent / "packaging" / "macos"))
 sys.path.insert(0, str(repo.parent / "packaging" / "windows"))
 
 root_modules = [
-    "ne_paths", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_gui", "app_launcher",
+    "ne_paths", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_desktop", "app_launcher",
     "build_mac_app", "build_win_exe",
     "main", "network_scanner", "port_scanner", "vuln_scanner",
     "net_device_audit", "windows_audit", "monitor", "report_generator",
-    "bcast_simple", "broadcast_monitor", "network_mapper", "security_monitor",
+    "bcast_simple", "broadcast_monitor", "network_mapper", "security_monitor", "toolkit_cli",
 ]
 for m in root_modules:
     importlib.import_module(m)
+importlib.import_module("ne_toolkit")
 
 # Load extras/siraspaces/scp_server.py
 spec = importlib.util.spec_from_file_location("siraspaces_scp_server_zerodep", str(repo / "extras/siraspaces/scp_server.py"))
@@ -173,7 +177,7 @@ print("ZERO_DEP_OK")
         self.assertTrue(pyproject_path.is_file())
         data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
         self.assertEqual(data["project"]["version"], ne_version.to_pep440(mac_ip_db.APP_VERSION))
-        self.assertEqual(data["project"]["dependencies"], [])
+        self.assertEqual(data["project"]["dependencies"], ["PySide6>=6.7"])
 
         for rel in (
             "CHANGELOG.md",
@@ -187,6 +191,7 @@ print("ZERO_DEP_OK")
             "packaging/macos/build_mac_app.py",
             "packaging/windows/build_win_exe.py",
             "scripts/bump_version.py",
+            "scripts/verify_and_pack.py",
             "main-all-os/docs/SDLC_ARCHITECTURE.md",
         ):
             self.assertTrue((root / rel).is_file(), msg=f"Missing DevSecOps file: {rel}")

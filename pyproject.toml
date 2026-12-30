@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "ne-scan-tools"
 version = "2.7.0b2026123002"
-description = "All-OS Pure-Python Network Security & Topology Toolkit (macOS / Windows / Linux)"
+description = "All-OS Standalone Native Desktop & CLI Network Security Toolkit (macOS / Windows / Linux)"
 readme = "README.md"
 license = { text = "MIT" }
 requires-python = ">=3.11"
@@ -14,7 +14,9 @@ keywords = ["network", "security", "scanner", "topology", "cisco", "oui", "cli"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
-    "Environment :: Web Environment",
+    "Environment :: MacOS X",
+    "Environment :: Win32 (MS Windows)",
+    "Environment :: X11 Applications :: Qt",
     "Intended Audience :: System Administrators",
     "Intended Audience :: Information Technology",
     "License :: OSI Approved :: MIT License",
@@ -27,7 +29,9 @@ classifiers = [
     "Topic :: System :: Networking :: Monitoring",
     "Topic :: Security",
 ]
-dependencies = []
+dependencies = [
+    "PySide6>=6.7",
+]
 
 [project.optional-dependencies]
 cisco = [
@@ -60,6 +64,7 @@ Changelog = "https://github.com/themoon-789/NE-Scan-Tools/blob/main/CHANGELOG.md
 
 [tool.setuptools]
 package-dir = { "" = "main-all-os" }
+packages = ["ne_toolkit", "ne_desktop"]
 py-modules = [
     "app_launcher",
     "bcast_simple",
@@ -69,7 +74,7 @@ py-modules = [
     "main",
     "monitor",
     "ne_paths",
-    "ne_scan_gui",
+    "ne_scan_desktop",
     "ne_version",
     "net_device_audit",
     "network_mapper",
@@ -77,6 +82,7 @@ py-modules = [
     "port_scanner",
     "report_generator",
     "security_monitor",
+    "toolkit_cli",
     "updater",
     "vuln_scanner",
     "windows_audit",

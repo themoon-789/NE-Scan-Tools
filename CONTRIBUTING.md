@@ -9,16 +9,23 @@ Thank you for contributing! NE_Scan follows a **Trunk-based Lean Enterprise DevS
    - `docs/<short-name>` for documentation updates
    - `chore/<short-name>` for version bumps or maintenance
    - *(Never create long-lived `beta` or `develop` branches — beta builds are tags on `main`.)*
-2. Keep core runtime code **stdlib-only** (optional libraries belong strictly in `extras/` or `[project.optional-dependencies]`).
+2. Keep core CLI / scanner / `ne_toolkit/` runtime code **stdlib-only** (UI uses `PySide6>=6.7` inside `ne_desktop/`; optional SSH libraries belong strictly in `extras/` or `[project.optional-dependencies]`).
 3. Keep the version centralized in `main-all-os/ne_version.py` (`__version__`) and **never edit version numbers manually** — always use `python3 scripts/bump_version.py <version>`.
 4. Never commit sensitive files or build artifacts (`credential.json`, `remoteServer.json`, `devices_ip.txt`, `*.pem`, `*.log`, `*.csv`, `output/`, `NE_Scan*.app/`, `*.dmg`, `*.exe`, `dist/`).
 
-## Local Quality Gates (Run Before Opening a PR)
+## Local Quality Gates & Repack (Run After Every Code Change)
+```bash
+# Canonical single-command SE gate (version, pyproject, compile, tests, 100% coverage,
+# secret guard, ruff, bandit, and macOS standalone .app repack + leak scan)
+QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/verify_and_pack.py
+```
+
+Individual commands:
 ```bash
 python3 scripts/bump_version.py --check
 cd main-all-os
-python3 -m unittest discover -s tests -p "test_*.py" -v
-python3 tests/verify_coverage.py   # Must stay 100.0%
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p "test_*.py" -W error::ResourceWarning -v
+QT_QPA_PLATFORM=offscreen python3 tests/verify_coverage.py   # Must stay 100.0%
 ```
 
 Optional dev checks (matching GitHub Actions CI):

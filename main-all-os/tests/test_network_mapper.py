@@ -262,12 +262,25 @@ class TestNetworkMapper(unittest.TestCase):
             self.assertIn("CCTV-Floor2", (tmp / "o.json").read_text(encoding="utf-8"))
 
         with temp_cwd() as tmp, \
-             mock.patch.object(sys, "argv", ["network_mapper.py", "-t", "192.168.1.10", "-o", str(tmp / "t.html"), "--json", str(tmp / "t.json"), "--no-open", "--no-public-ip"]), \
+             mock.patch.object(sys, "argv", ["network_mapper.py", "-t", "192.168.1.10", "-o", str(tmp / "t.html"), "--json", str(tmp / "t.json"), "--no-open", "--no-public-ip", "--switch-map", "--routes", "--switch-ip", "10.0.0.2", "--router-ip", "10.0.0.1"]), \
              mock.patch("network_mapper.print_banner"), \
              mock.patch("network_mapper.scan_targets_for_map", return_value=topo), \
+             mock.patch("network_mapper.enrich_topology_snmp", return_value=topo) as m_enr, \
              suppress_output():
             nm.main()
             self.assertTrue((tmp / "t.html").exists())
+            m_enr.assert_called_once()
+
+        # enrich_topology_snmp functional test
+        sw_res = {"rows": [{"switch_port": 3, "if_name": "Gi0/3", "vlan": "10 (DATA)", "mac": "00:50:56:11:22:33", "ip": "192.168.1.10", "speed": "1.0 Gbps"}]}
+        rt_res = {"rows": [{"subnet": "192.168.1.0", "cidr": "192.168.1.0/24"}]}
+        t_copy = json.loads(json.dumps(topo))
+        with mock.patch("network_mapper.switch_port_mapper", return_value=sw_res), mock.patch(
+            "network_mapper.subnet_list", return_value=rt_res
+        ):
+            enriched = nm.enrich_topology_snmp(t_copy, switch_ip="10.0.0.2", router_ip="10.0.0.1")
+        self.assertEqual(len(enriched["meta"]["routes"]), 1)
+        self.assertIn("switch_mappings", enriched["meta"])
 
         # interactive_menu
         inputs = iter([

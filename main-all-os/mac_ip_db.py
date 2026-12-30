@@ -17,8 +17,10 @@ import csv
 import io
 import ipaddress
 import json
+import math
 import os
 import re
+import socket
 import urllib.parse
 import urllib.request
 from datetime import datetime
@@ -1102,9 +1104,31 @@ def classify_ip(ip_str):
     }
 
 
-def calculate_subnet(cidr_str):
-    """คำนวณรายละเอียด Subnet IPv4/IPv6 พร้อม Cisco Wildcard Mask"""
+def _format_binary_addr(addr):
+    """แปลง IPv4/IPv6 เป็นสตริงเลขฐานสอง"""
+    val = int(addr)
+    if addr.version == 4:
+        b_str = f"{val:032b}"
+        return ".".join(b_str[i : i + 8] for i in range(0, 32, 8))
+    return f"0b{val:0128b}"
+
+
+def _format_hex_addr(addr):
+    """แปลง IPv4/IPv6 เป็นเลขฐานสิบหก"""
+    val = int(addr)
+    if addr.version == 4:
+        h_str = f"{val:08x}"
+        return ".".join(h_str[i : i + 2] for i in range(0, 8, 2)).upper()
+    return f"0x{val:032X}"
+
+
+def calculate_subnet(cidr_str, subnet_mask="", include_subnets=0, resolve_ptr=False):
+    """คำนวณรายละเอียด Subnet IPv4/IPv6 พร้อม Binary/Hex, Wildcard Mask, PTR และ VLSM"""
     text = (cidr_str or "").strip()
+    mask_str = (subnet_mask or "").strip()
+    if mask_str and "/" not in text:
+        clean_mask = mask_str.lstrip("/")
+        text = f"{text}/{clean_mask}"
     try:
         iface = ipaddress.ip_interface(text)
     except ValueError:
@@ -1127,28 +1151,98 @@ def calculate_subnet(cidr_str):
             first_host = str(net.network_address + 1)
             last_host = str(net.broadcast_address - 1)
             usable = total - 2
+        bcast_bin = _format_binary_addr(net.broadcast_address)
+        bcast_hex = _format_hex_addr(net.broadcast_address)
+        first_oct = int(str(net.network_address).split(".")[0])
+        if first_oct < 128:
+            ip_class = "Class A"
+        elif first_oct < 192:
+            ip_class = "Class B"
+        elif first_oct < 224:
+            ip_class = "Class C"
+        elif first_oct < 240:
+            ip_class = "Class D (Multicast)"
+        else:
+            ip_class = "Class E (Reserved)"
     else:
         broadcast = "-"
         wildcard = str(net.hostmask)
         first_host = str(net.network_address)
         last_host = str(net.broadcast_address)
         usable = total
+        bcast_bin = "-"
+        bcast_hex = "-"
+        ip_class = "IPv6"
 
+    host_range = f"{first_host} - {last_host}" if first_host == last_host else f"{first_host} - {last_host}"
     info = classify_ip(str(iface.ip))
+    ptr_name = iface.ip.reverse_pointer
+    ptr_hostname = ""
+    if resolve_ptr:
+        try:
+            ptr_hostname, _aliases, _addrs = socket.gethostbyaddr(str(iface.ip))
+        except OSError:
+            ptr_hostname = ""
+
+    vlsm_subnets = []
+    req_sub = int(include_subnets or 0)
+    if req_sub >= 2:
+        bits_needed = math.ceil(math.log2(req_sub))
+        target_prefix = net.prefixlen + bits_needed
+        max_prefix = 32 if net.version == 4 else 128
+        if target_prefix <= max_prefix:
+            for idx, child in enumerate(net.subnets(new_prefix=target_prefix)):
+                if idx >= 64:
+                    break
+                if child.version == 4 and child.prefixlen < 31:
+                    c_first = str(child.network_address + 1)
+                    c_last = str(child.broadcast_address - 1)
+                    c_usable = child.num_addresses - 2
+                else:
+                    c_first = str(child.network_address)
+                    c_last = str(child.broadcast_address)
+                    c_usable = child.num_addresses
+                vlsm_subnets.append(
+                    {
+                        "cidr": str(child),
+                        "network": str(child.network_address),
+                        "netmask": str(child.netmask),
+                        "first_host": c_first,
+                        "last_host": c_last,
+                        "broadcast": str(child.broadcast_address) if child.version == 4 else "-",
+                        "usable_hosts": c_usable,
+                    }
+                )
+
     return {
         "valid": True,
         "input": text,
         "version": net.version,
         "ip": str(iface.ip),
+        "ip_binary": _format_binary_addr(iface.ip),
+        "ip_hex": _format_hex_addr(iface.ip),
         "network": str(net),
+        "network_binary": _format_binary_addr(net.network_address),
+        "network_hex": _format_hex_addr(net.network_address),
         "prefixlen": net.prefixlen,
         "netmask": str(net.netmask),
+        "netmask_binary": _format_binary_addr(net.netmask),
+        "netmask_hex": _format_hex_addr(net.netmask),
         "wildcard_mask": wildcard,
+        "wildcard_binary": _format_binary_addr(net.hostmask),
+        "wildcard_hex": _format_hex_addr(net.hostmask),
         "broadcast": broadcast,
+        "broadcast_binary": bcast_bin,
+        "broadcast_hex": bcast_hex,
         "first_host": first_host,
         "last_host": last_host,
+        "host_range": host_range,
+        "ip_class": ip_class,
         "total_addresses": total,
         "usable_hosts": usable,
+        "reverse_dns": ptr_name,
+        "ptr_hostname": ptr_hostname,
+        "vlsm_subnets": vlsm_subnets,
         "scope": info["scope"],
         "rfc": info["rfc"],
         "service": info["service"],

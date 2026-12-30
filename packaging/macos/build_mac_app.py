@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
 """
-NE_Scan — Pure-Python macOS .app Bundle Builder
-===============================================
-สร้างโปรแกรม macOS NE_Scan.app ที่ดับเบิลคลิกเปิดใช้งานได้ทันที
-พร้อมไอคอน AppIcon.icns และตัวเลือกสร้างไฟล์ .dmg (ไม่ใช้ pyinstaller / third-party)
+NE_Scan — macOS Standalone .app Bundle Builder (PyInstaller + Wrapper fallback)
+================================================================================
+สร้างโปรแกรม macOS NE_Scan.app แบบ Standalone Native Desktop (PySide6 / Qt 6)
+พร้อมไอคอน Infinity (∞) AppIcon.icns และตัวเลือกสร้างไฟล์ .dmg
 
 Usage:
     python3 packaging/macos/build_mac_app.py
-    python3 packaging/macos/build_mac_app.py --dmg
+    python3 packaging/macos/build_mac_app.py --mode pyinstaller --dmg
+    python3 packaging/macos/build_mac_app.py --mode wrapper
     python3 packaging/macos/build_mac_app.py --output /Applications/NE_Scan.app
 """
 
 import argparse
+import importlib.util
 import math
 import os
 import plistlib
@@ -39,7 +41,7 @@ import ne_version  # noqa: E402
 
 ROOT_PAYLOAD_FILES = [
     "app_launcher.py",
-    "ne_scan_gui.py",
+    "ne_scan_desktop.py",
     "main.py",
     "ne_paths.py",
     "ne_version.py",
@@ -57,8 +59,76 @@ ROOT_PAYLOAD_FILES = [
     "bcast_simple.py",
     "broadcast_monitor.py",
     "network_mapper.py",
+    "toolkit_cli.py",
     "README.md",
     "LICENSE",
+]
+
+CORE_ROOT_MODULES = [
+    os.path.splitext(f)[0] for f in ROOT_PAYLOAD_FILES if f.endswith(".py")
+]
+
+TOOLKIT_SUBMODULES = [
+    "ne_toolkit",
+    "ne_toolkit.models",
+    "ne_toolkit.db",
+    "ne_toolkit.mibs",
+    "ne_toolkit.snmp",
+    "ne_toolkit.dns_whois",
+    "ne_toolkit.tftp",
+    "ne_toolkit.syslog",
+    "ne_toolkit.netflow",
+    "ne_toolkit.net_utils",
+    "ne_toolkit.tools_snmp",
+    "ne_toolkit.tools_ipam_dns",
+    "ne_toolkit.tools_ops",
+]
+
+DESKTOP_SUBMODULES = [
+    "ne_desktop",
+    "ne_desktop.theme",
+    "ne_desktop.workers",
+    "ne_desktop.widgets",
+    "ne_desktop.topology_view",
+    "ne_desktop.report_viewer",
+    "ne_desktop.toolkit_tabs",
+    "ne_desktop.main_window",
+]
+
+QT_HIDDEN_IMPORTS = [
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
+]
+
+QT_EXCLUDES = [
+    "PySide6.QtWebEngineCore",
+    "PySide6.QtWebEngineWidgets",
+    "PySide6.QtWebEngineQuick",
+    "PySide6.QtQuick",
+    "PySide6.QtQml",
+    "PySide6.Qt3DCore",
+    "PySide6.Qt3DRender",
+    "PySide6.QtMultimedia",
+    "PySide6.QtPdf",
+    "PySide6.QtSql",
+    "PySide6.QtCharts",
+    "PySide6.QtDataVisualization",
+    "PySide6.QtSensors",
+    "PySide6.QtBluetooth",
+    "PySide6.QtPositioning",
+    "PySide6.QtLocation",
+    "PySide6.QtNfc",
+    "PySide6.QtRemoteObjects",
+    "PySide6.QtScxml",
+    "PySide6.QtStateMachine",
+    "PySide6.QtTextToSpeech",
+    "PySide6.QtWebSockets",
+    "PySide6.QtXml",
+    "PySide6.QtDesigner",
+    "PySide6.QtHelp",
+    "PySide6.QtTest",
 ]
 
 IGNORE_NAMES = (
@@ -68,6 +138,7 @@ IGNORE_NAMES = (
     "gui_launch.log", "gui_server.state",
     "*.pem", "*.key", "*.p12", "*.pfx",
     "*.log", "*.csv", "*.state", "*.tmp", "*.bak",
+    "*.db", "*.sqlite", "*.sqlite-*",
     "logs", "session-logs", "baseline",
 )
 
@@ -78,19 +149,23 @@ def _png_chunk(tag, data):
 
 
 def generate_icon_png(png_path, size=512):
-    """สร้างไอคอน RGBA PNG แบบ Radar/Shield ด้วย Pure Python (zlib + struct)"""
+    """สร้างไอคอน RGBA PNG รูป Infinity (∞) เรืองแสง Cyan→Emerald ด้วย Pure Python (zlib + struct)"""
     cx = cy = (size - 1) / 2.0
-    radius = size * 0.44
-    corner = size * 0.20
+    corner = size * 0.22
     half = size * 0.46
+    a_param = size * 0.245
+    a2 = a_param * a_param
+    stroke_half = size * 0.036
+    glow_width = size * 0.095
+    inv_sqrt2 = 1.0 / math.sqrt(2.0)
 
     rows = bytearray()
     for y in range(size):
-        rows.append(0)  # filter byte: None
+        rows.append(0)
         dy = y - cy
+        t_y = y / max(1, size - 1)
         for x in range(size):
             dx = x - cx
-            # Rounded square signed distance
             ax = max(abs(dx) - (half - corner), 0.0)
             ay = max(abs(dy) - (half - corner), 0.0)
             box_d = math.hypot(ax, ay) - corner
@@ -98,48 +173,69 @@ def generate_icon_png(png_path, size=512):
                 rows.extend((0, 0, 0, 0))
                 continue
 
-            # Dark navy gradient background
-            t = y / max(1, size - 1)
-            r = int(10 + 10 * t)
-            g = int(18 + 20 * t)
-            b = int(38 + 30 * t)
-            a = 255 if box_d <= 0.0 else int(255 * (1.0 - box_d))
+            # Dark navy background with subtle vertical gradient
+            r = 8.0 + 10.0 * t_y
+            g = 15.0 + 16.0 * t_y
+            b = 34.0 + 28.0 * t_y
+            alpha = 255 if box_d <= 0.0 else int(255.0 * (1.0 - box_d))
 
-            # Subtle border glow
-            if -6.0 < box_d <= 0.0:
-                r, g, b = 46, 128, 200
+            # Subtle inner border highlight
+            if -5.0 < box_d <= 0.0:
+                r = 38.0 + 18.0 * (1.0 - t_y)
+                g = 128.0 + 38.0 * t_y
+                b = 198.0 - 20.0 * t_y
 
-            dist = math.hypot(dx, dy)
-            angle = math.atan2(dy, dx)
+            # Lemniscate of Bernoulli: (x^2 + y^2)^2 - 2 a^2 (x^2 - y^2) = 0
+            r2 = dx * dx + dy * dy
+            dist_r = math.sqrt(r2)
+            if dist_r < 0.18 * a_param:
+                lem_d = min(abs(dx - dy), abs(dx + dy)) * inv_sqrt2
+            else:
+                f_val = r2 * r2 - 2.0 * a2 * (dx * dx - dy * dy)
+                dfx = 4.0 * dx * (r2 - a2)
+                dfy = 4.0 * dy * (r2 + a2)
+                grad = max(math.hypot(dfx, dfy), 1e-6)
+                lem_d = abs(f_val) / grad
 
-            # Radar concentric rings
-            for frac in (0.30, 0.56, 0.82):
-                ring_d = abs(dist - radius * frac)
-                if ring_d < size * 0.011:
-                    r, g, b = 56, 189, 248
+            # Horizontal Cyan (#38bdf8) -> Emerald (#34d399) gradient
+            gt = max(0.0, min(1.0, (dx / max(1.0, 2.0 * a_param * 1.45)) + 0.5))
+            gr = 56.0 + (52.0 - 56.0) * gt
+            gg = 189.0 + (211.0 - 189.0) * gt
+            gb = 248.0 + (153.0 - 248.0) * gt
 
-            # Crosshair lines
-            if dist < radius * 0.84 and (abs(dx) < size * 0.006 or abs(dy) < size * 0.006):
-                r, g, b = 34, 110, 165
+            # Outer glow
+            if lem_d < glow_width:
+                glow = ((glow_width - lem_d) / glow_width) ** 2.2 * 0.55
+                r = r + (gr - r) * glow
+                g = g + (gg - g) * glow
+                b = b + (gb - b) * glow
 
-            # Radar sweep wedge (-0.9 to -0.1 rad)
-            if dist < radius * 0.82 and -0.95 <= angle <= -0.15:
-                strength = (angle + 0.95) / 0.80
-                r = int(r + (52 - r) * 0.45 * strength)
-                g = int(g + (211 - g) * 0.45 * strength)
-                b = int(b + (153 - b) * 0.45 * strength)
+            # Solid anti-aliased Infinity stroke with bright core
+            if lem_d < stroke_half + 1.5:
+                cov = max(0.0, min(1.0, (stroke_half + 1.0 - lem_d) / 2.0))
+                core = max(0.0, 1.0 - (lem_d / max(1e-6, stroke_half * 0.72)))
+                sr = gr + (235.0 - gr) * (0.45 * core)
+                sg = gg + (250.0 - gg) * (0.45 * core)
+                sb = gb + (255.0 - gb) * (0.45 * core)
+                r = r + (sr - r) * cov
+                g = g + (sg - g) * cov
+                b = b + (sb - b) * cov
 
-            # Center dot & detected host blip
-            blip_d = math.hypot(dx - radius * 0.36, dy + radius * 0.28)
-            if dist < size * 0.036 or blip_d < size * 0.030:
-                r, g, b = 52, 211, 153
-
-            rows.extend((min(255, r), min(255, g), min(255, b), max(0, min(255, a))))
+            rows.extend((
+                max(0, min(255, int(r))),
+                max(0, min(255, int(g))),
+                max(0, min(255, int(b))),
+                max(0, min(255, alpha)),
+            ))
 
     ihdr = struct.pack(">IIBBBBB", size, size, 8, 6, 0, 0, 0)
     idat = zlib.compress(bytes(rows), level=6)
-    png_bytes = b"\x89PNG\r\n\x1a\n" + _png_chunk(b"IHDR", ihdr) + _png_chunk(b"IDAT", idat) + _png_chunk(b"IEND", b"")
-
+    png_bytes = (
+        b"\x89PNG\r\n\x1a\n"
+        + _png_chunk(b"IHDR", ihdr)
+        + _png_chunk(b"IDAT", idat)
+        + _png_chunk(b"IEND", b"")
+    )
     parent = os.path.dirname(png_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -177,7 +273,7 @@ def build_icns(png_path, icns_path):
             return False
 
 
-def create_info_plist(plist_path, version=None, ui_element=False):
+def create_info_plist(plist_path, version=None):
     """สร้างไฟล์ Info.plist สำหรับ macOS .app (เลขเวอร์ชันล้วนตามสเปก Apple + ป้าย BETA ในชื่อแอป)"""
     raw_ver = version or ne_version.__version__
     numeric_ver = ne_version.base_version(raw_ver)
@@ -195,8 +291,6 @@ def create_info_plist(plist_path, version=None, ui_element=False):
         "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.utilities",
     }
-    if ui_element:
-        plist["LSUIElement"] = True
     parent = os.path.dirname(plist_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -205,266 +299,8 @@ def create_info_plist(plist_path, version=None, ui_element=False):
     return plist_path
 
 
-COCOA_LAUNCHER_OBJC = r"""#import <Cocoa/Cocoa.h>
-#include <limits.h>
-#include <mach-o/dyld.h>
-#include <signal.h>
-#include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
-
-@interface AppDelegate : NSObject <NSApplicationDelegate>
-@property (nonatomic, copy) NSString *cliPath;
-@property (nonatomic, strong) NSTask *serverTask;
-@property (nonatomic, assign) BOOL userQuitting;
-- (instancetype)initWithCliPath:(NSString *)cliPath;
-@end
-
-@implementation AppDelegate
-
-- (instancetype)initWithCliPath:(NSString *)cliPath {
-    self = [super init];
-    if (self) {
-        _cliPath = [cliPath copy];
-    }
-    return self;
-}
-
-- (NSString *)resolveHomeDir {
-    const char *envHome = getenv("NE_SCAN_HOME");
-    if (envHome && envHome[0] != '\0') {
-        return [NSString stringWithUTF8String:envHome];
-    }
-    NSString *bundlePath = [[NSBundle mainBundle] bundlePath];
-    NSString *appParent = [bundlePath stringByDeletingLastPathComponent];
-    NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *userApps = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
-    if ([appParent isEqualToString:@"/Applications"] ||
-        [appParent isEqualToString:userApps] ||
-        ![fm isWritableFileAtPath:appParent]) {
-        return [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/NE_Scan"];
-    }
-    NSString *devCore = [[appParent stringByAppendingPathComponent:@"../main-all-os"] stringByStandardizingPath];
-    BOOL isDir = NO;
-    if ([fm fileExistsAtPath:devCore isDirectory:&isDir] && isDir) {
-        return devCore;
-    }
-    return appParent;
-}
-
-- (NSURL *)currentDashboardURL {
-    NSString *stateFile = [[[self resolveHomeDir] stringByAppendingPathComponent:@"data"]
-        stringByAppendingPathComponent:@"gui_server.state"];
-    NSData *data = [NSData dataWithContentsOfFile:stateFile];
-    if (data) {
-        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if ([obj isKindOfClass:[NSDictionary class]]) {
-            NSString *urlStr = obj[@"url"];
-            if ([urlStr isKindOfClass:[NSString class]] && urlStr.length > 0) {
-                NSURL *parsed = [NSURL URLWithString:urlStr];
-                if (parsed) {
-                    return parsed;
-                }
-            }
-        }
-    }
-    return [NSURL URLWithString:@"http://127.0.0.1:8765/"];
-}
-
-- (void)openDashboardAction:(id)sender {
-    (void)sender;
-    [[NSWorkspace sharedWorkspace] openURL:[self currentDashboardURL]];
-}
-
-- (void)setupMainMenu {
-    NSMenu *menubar = [[NSMenu alloc] init];
-    NSMenuItem *appMenuItem = [[NSMenuItem alloc] init];
-    [menubar addItem:appMenuItem];
-    [NSApp setMainMenu:menubar];
-
-    NSMenu *appMenu = [[NSMenu alloc] init];
-    NSMenuItem *openItem = [[NSMenuItem alloc]
-        initWithTitle:@"Open Web Dashboard"
-        action:@selector(openDashboardAction:)
-        keyEquivalent:@"o"];
-    openItem.target = self;
-    [appMenu addItem:openItem];
-    [appMenu addItem:[NSMenuItem separatorItem]];
-    NSMenuItem *quitItem = [[NSMenuItem alloc]
-        initWithTitle:@"Quit NE_Scan"
-        action:@selector(terminate:)
-        keyEquivalent:@"q"];
-    [appMenu addItem:quitItem];
-    [appMenuItem setSubmenu:appMenu];
-}
-
-- (void)applicationDidFinishLaunching:(NSNotification *)notification {
-    (void)notification;
-    [self setupMainMenu];
-
-    NSTask *task = [[NSTask alloc] init];
-    task.executableURL = [NSURL fileURLWithPath:self.cliPath];
-    task.arguments = @[@"--gui-child"];
-    __weak AppDelegate *weakSelf = self;
-    task.terminationHandler = ^(NSTask *ended) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            AppDelegate *strongSelf = weakSelf;
-            if (!strongSelf) {
-                return;
-            }
-            int code = ended.terminationStatus;
-            if (!strongSelf.userQuitting && code != 0 && code != 42) {
-                NSAlert *alert = [[NSAlert alloc] init];
-                alert.messageText = @"NE_Scan";
-                alert.informativeText = @"ไม่สามารถเปิด NE_Scan Web UI ได้ กรุณาตรวจสอบไฟล์ log ใน data/gui_launch.log";
-                alert.alertStyle = NSAlertStyleCritical;
-                [alert runModal];
-            }
-            [NSApp terminate:nil];
-        });
-    };
-    NSError *err = nil;
-    if (![task launchAndReturnError:&err]) {
-        NSAlert *alert = [[NSAlert alloc] init];
-        alert.messageText = @"NE_Scan";
-        alert.informativeText = err ? err.localizedDescription : @"Failed to launch NE_Scan Web UI.";
-        alert.alertStyle = NSAlertStyleCritical;
-        [alert runModal];
-        [NSApp terminate:nil];
-        return;
-    }
-    self.serverTask = task;
-}
-
-- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
-    (void)sender;
-    (void)flag;
-    [self openDashboardAction:nil];
-    return YES;
-}
-
-- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
-    (void)sender;
-    self.userQuitting = YES;
-    if (self.serverTask && self.serverTask.running) {
-        pid_t pid = self.serverTask.processIdentifier;
-        if (pid > 0) {
-            kill(pid, SIGINT);
-            for (int i = 0; i < 30 && self.serverTask.running; i++) {
-                usleep(50000);
-            }
-            if (self.serverTask.running) {
-                kill(pid, SIGTERM);
-                for (int i = 0; i < 10 && self.serverTask.running; i++) {
-                    usleep(50000);
-                }
-            }
-        }
-    }
-    return NSTerminateNow;
-}
-
-@end
-
-static NSString *resolveSelfDir(void) {
-    uint32_t size = 0;
-    _NSGetExecutablePath(NULL, &size);
-    char *buf = (char *)malloc((size_t)size + 1);
-    NSString *selfDir = nil;
-    if (buf && _NSGetExecutablePath(buf, &size) == 0) {
-        char resolved[PATH_MAX];
-        if (realpath(buf, resolved) != NULL) {
-            selfDir = [[NSString stringWithUTF8String:resolved] stringByDeletingLastPathComponent];
-        } else {
-            selfDir = [[NSString stringWithUTF8String:buf] stringByDeletingLastPathComponent];
-        }
-    }
-    free(buf);
-    if (!selfDir) {
-        selfDir = [[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent];
-    }
-    return selfDir;
-}
-
-int main(int argc, const char *argv[]) {
-    @autoreleasepool {
-        NSString *selfDir = resolveSelfDir();
-        NSString *cliPath = [selfDir stringByAppendingPathComponent:@"NE_Scan_cli"];
-        if (argc > 1 &&
-            strncmp(argv[1], "-psn_", 5) != 0 &&
-            strncmp(argv[1], "-Apple", 6) != 0 &&
-            strncmp(argv[1], "-NS", 3) != 0) {
-            char **newArgv = (char **)calloc((size_t)argc + 1, sizeof(char *));
-            if (!newArgv) {
-                return 1;
-            }
-            newArgv[0] = strdup([cliPath UTF8String]);
-            for (int i = 1; i < argc; i++) {
-                newArgv[i] = strdup(argv[i]);
-            }
-            execv([cliPath UTF8String], newArgv);
-            perror("execv NE_Scan_cli");
-            return 1;
-        }
-        NSApplication *app = [NSApplication sharedApplication];
-        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
-        AppDelegate *delegate = [[AppDelegate alloc] initWithCliPath:cliPath];
-        [app setDelegate:delegate];
-        [app run];
-    }
-    return 0;
-}
-"""
-
-
-def compile_cocoa_launcher(output_bin_path):
-    """คอมไพล์ Native Cocoa Wrapper (Objective-C) เพื่อไม่ให้ macOS ขึ้น Not Responding และรองรับ reopen/Quit"""
-    if sys.platform != "darwin" or not shutil.which("clang"):
-        return False
-    parent = os.path.dirname(output_bin_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    with tempfile.TemporaryDirectory() as tmpdir:
-        src_path = os.path.join(tmpdir, "ne_scan_cocoa.m")
-        with open(src_path, "w", encoding="utf-8") as fh:
-            fh.write(COCOA_LAUNCHER_OBJC)
-        base_flags = [
-            "clang",
-            "-fobjc-arc",
-            "-O2",
-            "-Wall",
-            "-Wextra",
-            "-framework",
-            "Cocoa",
-            src_path,
-            "-o",
-            output_bin_path,
-        ]
-        compiled = False
-        for arch_flags in (["-arch", "arm64", "-arch", "x86_64"], []):
-            try:
-                res = subprocess.run(
-                    base_flags[:1] + arch_flags + base_flags[1:],
-                    capture_output=True,
-                    text=True,
-                )
-                if res.returncode == 0 and os.path.isfile(output_bin_path):
-                    compiled = True
-                    break
-            except OSError:
-                return False
-        if not compiled:
-            return False
-    mode = os.stat(output_bin_path).st_mode
-    os.chmod(output_bin_path, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
-    codesign = shutil.which("codesign")
-    if codesign:
-        subprocess.run([codesign, "--force", "-s", "-", output_bin_path], capture_output=True, text=True)
-    return True
-
-
 def create_launcher_script(launcher_path):
-    """สร้าง executable shell script หา python3, reuse instance เดิม หรือรัน Web UI เบื้องหลัง"""
+    """สร้าง wrapper shell script (fallback เมื่อไม่ใช้ PyInstaller) — เปิด Native Desktop App ตรง"""
     script = r"""#!/usr/bin/env bash
 set -euo pipefail
 
@@ -475,7 +311,7 @@ APP_PARENT="$(cd "$APP_BUNDLE/.." && pwd)"
 APP_DIR="$CONTENTS_DIR/Resources/app"
 
 PYTHON=""
-for cand in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 2>/dev/null || true)" /usr/bin/python3; do
+for cand in "$APP_PARENT/../.venv/bin/python" /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 2>/dev/null || true)" /usr/bin/python3; do
   if [ -n "$cand" ] && [ -x "$cand" ]; then
     PYTHON="$cand"
     break
@@ -483,7 +319,7 @@ for cand in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v pytho
 done
 
 if [ -z "$PYTHON" ]; then
-  /usr/bin/osascript -e 'display alert "NE_Scan" message "ไม่พบ Python 3 ในเครื่อง กรุณาติดตั้ง Python 3.8+ จาก python.org หรือ Homebrew (brew install python)" as critical' >/dev/null 2>&1 || true
+  /usr/bin/osascript -e 'display alert "NE_Scan" message "ไม่พบ Python 3 ในเครื่อง กรุณาติดตั้ง Python 3.11+" as critical' >/dev/null 2>&1 || true
   exit 1
 fi
 
@@ -497,91 +333,8 @@ fi
 
 export PYTHONUNBUFFERED=1
 mkdir -p "$NE_SCAN_HOME/output" "$NE_SCAN_HOME/data"
-LOG_FILE="$NE_SCAN_HOME/data/gui_launch.log"
-STATE_FILE="$NE_SCAN_HOME/data/gui_server.state"
-
 cd "$APP_DIR"
-if [ "$#" -gt 0 ] && [ "${1:-}" != "--gui-child" ]; then
-  exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@"
-fi
-
-LIVE_URL="$("$PYTHON" -c '
-import json, os, sys, urllib.request
-state_file = sys.argv[1]
-candidates = []
-if os.path.isfile(state_file):
-    try:
-        with open(state_file, "r", encoding="utf-8") as fh:
-            url = (json.load(fh) or {}).get("url", "")
-            if url:
-                candidates.append(url)
-    except Exception:
-        pass
-if "http://127.0.0.1:8765/" not in candidates:
-    candidates.append("http://127.0.0.1:8765/")
-for url in candidates:
-    try:
-        with urllib.request.urlopen(url.rstrip("/") + "/api/status", timeout=1.0) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
-        if isinstance(data, dict) and data.get("app_name") == "NE_Scan":
-            print(url)
-            sys.exit(0)
-    except Exception:
-        pass
-if os.path.isfile(state_file):
-    try:
-        os.remove(state_file)
-    except OSError:
-        pass
-' "$STATE_FILE" 2>/dev/null || true)"
-
-if [ "${1:-}" = "--gui-child" ]; then
-  if [ -n "$LIVE_URL" ]; then
-    /usr/bin/open "$LIVE_URL" >/dev/null 2>&1 || true
-    exit 42
-  fi
-  exec "$PYTHON" "$APP_DIR/app_launcher.py" >>"$LOG_FILE" 2>&1
-fi
-
-if [ -n "$LIVE_URL" ]; then
-  /usr/bin/open "$LIVE_URL" >/dev/null 2>&1 || true
-  exit 0
-fi
-
-SERVER_PID="$("$PYTHON" -c '
-import os, subprocess, sys
-log_file, app_dir = sys.argv[1], sys.argv[2]
-with open(log_file, "ab") as lf, open("/dev/null", "rb") as dn:
-    proc = subprocess.Popen(
-        [sys.executable, os.path.join(app_dir, "app_launcher.py")],
-        cwd=app_dir,
-        stdin=dn,
-        stdout=lf,
-        stderr=subprocess.STDOUT,
-        start_new_session=True,
-        close_fds=True,
-    )
-print(proc.pid)
-' "$LOG_FILE" "$APP_DIR")"
-
-READY=""
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
-  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
-    break
-  fi
-  if [ -s "$STATE_FILE" ]; then
-    READY="1"
-    break
-  fi
-  sleep 0.2
-done
-
-if [ -z "$READY" ] && ! kill -0 "$SERVER_PID" 2>/dev/null; then
-  /usr/bin/osascript -e 'display alert "NE_Scan" message "ไม่สามารถเปิด NE_Scan Web UI ได้ กรุณาตรวจสอบไฟล์ log ใน data/gui_launch.log" as critical' >/dev/null 2>&1 || true
-  exit 1
-fi
-
-exit 0
+exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@"
 """
     parent = os.path.dirname(launcher_path)
     if parent:
@@ -594,7 +347,7 @@ exit 0
 
 
 def copy_app_payload(src_root, dest_dir):
-    """คัดลอกโค้ดและไฟล์จำเป็นเข้า NE_Scan.app/Contents/Resources/app"""
+    """คัดลอกโค้ดและไฟล์จำเป็นแบบ sanitized (กรอง secrets/db/logs ออก)"""
     if os.path.exists(dest_dir):
         shutil.rmtree(dest_dir)
     os.makedirs(dest_dir, exist_ok=True)
@@ -604,7 +357,7 @@ def copy_app_payload(src_root, dest_dir):
         if os.path.isfile(src_file):
             shutil.copy2(src_file, os.path.join(dest_dir, fname))
 
-    for folder in ("data", "docs", "extras"):
+    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
         src_folder = os.path.join(src_root, folder)
         if os.path.isdir(src_folder):
             shutil.copytree(
@@ -615,8 +368,132 @@ def copy_app_payload(src_root, dest_dir):
     return dest_dir
 
 
-def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
-    """สร้าง macOS NE_Scan.app bundle ครบชุด"""
+def build_pyinstaller_mac_command(
+    stage_dir,
+    dist_dir,
+    work_dir,
+    spec_dir,
+    icon_path=None,
+):
+    """สร้างคำสั่ง PyInstaller แบบ --onedir --windowed สำหรับ macOS NE_Scan.app"""
+    entrypoint = os.path.join(stage_dir, "app_launcher.py")
+    cmd = [
+        sys.executable,
+        "-m",
+        "PyInstaller",
+        "--noconfirm",
+        "--clean",
+        "--onedir",
+        "--windowed",
+        "--name",
+        "NE_Scan",
+        "--osx-bundle-identifier",
+        "com.nescan.allos",
+        "--distpath",
+        dist_dir,
+        "--workpath",
+        work_dir,
+        "--specpath",
+        spec_dir,
+        "--paths",
+        stage_dir,
+    ]
+    if icon_path:
+        cmd.extend(["--icon", icon_path])
+
+    for mod_name in CORE_ROOT_MODULES:
+        cmd.extend(["--hidden-import", mod_name])
+        py_file = os.path.join(stage_dir, f"{mod_name}.py")
+        if os.path.isfile(py_file):
+            cmd.extend(["--add-data", f"{py_file}{os.pathsep}."])
+
+    for sub_mod in TOOLKIT_SUBMODULES + DESKTOP_SUBMODULES + QT_HIDDEN_IMPORTS:
+        cmd.extend(["--hidden-import", sub_mod])
+
+    for exc_mod in QT_EXCLUDES:
+        cmd.extend(["--exclude-module", exc_mod])
+
+    for doc_file in ("README.md", "LICENSE"):
+        doc_path = os.path.join(stage_dir, doc_file)
+        if os.path.isfile(doc_path):
+            cmd.extend(["--add-data", f"{doc_path}{os.pathsep}."])
+
+    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
+        folder_path = os.path.join(stage_dir, folder)
+        if os.path.isdir(folder_path):
+            cmd.extend(["--add-data", f"{folder_path}{os.pathsep}{folder}"])
+
+    cmd.append(entrypoint)
+    return cmd
+
+
+def build_pyinstaller_mac_app(src_root=None, output_app_path=None, include_icon=True):
+    """สร้าง macOS NE_Scan.app แบบ Standalone จริงด้วย PyInstaller (--onedir --windowed)"""
+    if importlib.util.find_spec("PyInstaller") is None:
+        raise RuntimeError("PyInstaller is not installed. Run: python -m pip install pyinstaller")
+
+    src = os.path.abspath(src_root or DEFAULT_CORE_DIR)
+    app_path = os.path.abspath(output_app_path or os.path.join(DEFAULT_MAC_DIR, "NE_Scan.app"))
+    os.makedirs(os.path.dirname(app_path), exist_ok=True)
+    icon_ok = False
+
+    with tempfile.TemporaryDirectory() as tmp:
+        stage_dir = os.path.join(tmp, "stage")
+        dist_dir = os.path.join(tmp, "dist")
+        work_dir = os.path.join(tmp, "work")
+        spec_dir = os.path.join(tmp, "spec")
+        copy_app_payload(src, stage_dir)
+
+        icns_tmp = None
+        if include_icon:
+            png_path = os.path.join(tmp, "AppIcon.png")
+            generate_icon_png(png_path, size=512)
+            cand_icns = os.path.join(tmp, "AppIcon.icns")
+            if build_icns(png_path, cand_icns):
+                icns_tmp = cand_icns
+                icon_ok = True
+
+        cmd = build_pyinstaller_mac_command(
+            stage_dir=stage_dir,
+            dist_dir=dist_dir,
+            work_dir=work_dir,
+            spec_dir=spec_dir,
+            icon_path=icns_tmp,
+        )
+        subprocess.run(cmd, check=True)
+
+        built_app = os.path.join(dist_dir, "NE_Scan.app")
+        if os.path.exists(app_path):
+            shutil.rmtree(app_path)
+        shutil.copytree(built_app, app_path, symlinks=True)
+
+        contents = os.path.join(app_path, "Contents")
+        res_dir = os.path.join(contents, "Resources")
+        os.makedirs(res_dir, exist_ok=True)
+        create_info_plist(os.path.join(contents, "Info.plist"), version=mac_ip_db.APP_VERSION)
+        if icns_tmp and os.path.isfile(icns_tmp):
+            shutil.copy2(icns_tmp, os.path.join(res_dir, "AppIcon.icns"))
+
+    codesign = shutil.which("codesign")
+    if codesign:
+        subprocess.run([codesign, "--force", "--deep", "-s", "-", app_path], capture_output=True, text=True)
+
+    return {"app_path": app_path, "icon_built": icon_ok, "mode": "pyinstaller"}
+
+
+def build_app_bundle(src_root=None, output_app_path=None, include_icon=True, mode="auto"):
+    """สร้าง macOS NE_Scan.app (รองรับ mode: auto / pyinstaller / wrapper)"""
+    if mode not in ("auto", "pyinstaller", "wrapper"):
+        raise ValueError(f"Unsupported build mode: {mode}")
+
+    has_pyinstaller = importlib.util.find_spec("PyInstaller") is not None
+    if mode == "pyinstaller" or (mode == "auto" and has_pyinstaller):
+        return build_pyinstaller_mac_app(
+            src_root=src_root,
+            output_app_path=output_app_path,
+            include_icon=include_icon,
+        )
+
     src = os.path.abspath(src_root or DEFAULT_CORE_DIR)
     app_path = os.path.abspath(output_app_path or os.path.join(DEFAULT_MAC_DIR, "NE_Scan.app"))
     contents = os.path.join(app_path, "Contents")
@@ -628,17 +505,8 @@ def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
     os.makedirs(macos_dir, exist_ok=True)
     os.makedirs(res_dir, exist_ok=True)
 
-    launcher_path = os.path.join(macos_dir, "NE_Scan")
-    cocoa_ok = compile_cocoa_launcher(launcher_path)
-    if cocoa_ok:
-        create_launcher_script(os.path.join(macos_dir, "NE_Scan_cli"))
-    else:
-        create_launcher_script(launcher_path)
-    create_info_plist(
-        os.path.join(contents, "Info.plist"),
-        version=mac_ip_db.APP_VERSION,
-        ui_element=not cocoa_ok,
-    )
+    create_launcher_script(os.path.join(macos_dir, "NE_Scan"))
+    create_info_plist(os.path.join(contents, "Info.plist"), version=mac_ip_db.APP_VERSION)
     copy_app_payload(src, os.path.join(res_dir, "app"))
 
     icon_ok = False
@@ -649,7 +517,7 @@ def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
         if os.path.isfile(png_path):
             os.remove(png_path)
 
-    return {"app_path": app_path, "icon_built": icon_ok, "cocoa_launcher": cocoa_ok}
+    return {"app_path": app_path, "icon_built": icon_ok, "mode": "wrapper"}
 
 
 def build_dmg(app_path, dmg_path, volname=None, staged_app_name=None):
@@ -661,7 +529,7 @@ def build_dmg(app_path, dmg_path, volname=None, staged_app_name=None):
     volume_label = volname or ne_version.display_app_name()
     bundle_name = staged_app_name or f"{ne_version.display_app_name()}.app"
     with tempfile.TemporaryDirectory() as stage:
-        shutil.copytree(app_path, os.path.join(stage, bundle_name))
+        shutil.copytree(app_path, os.path.join(stage, bundle_name), symlinks=True)
         res = subprocess.run(
             [
                 "hdiutil", "create",
@@ -680,10 +548,21 @@ def main(argv=None):
     parser.add_argument("--output", help="Path ปลายทางสำหรับ NE_Scan.app")
     parser.add_argument("--dmg", action="store_true", help="สร้างไฟล์ .dmg สำหรับแจกจ่าย")
     parser.add_argument("--no-icon", action="store_true", help="ข้ามการสร้าง AppIcon.icns")
+    parser.add_argument(
+        "--mode",
+        choices=["auto", "pyinstaller", "wrapper"],
+        default="auto",
+        help="โหมดสร้าง .app (auto / pyinstaller / wrapper)",
+    )
     args = parser.parse_args(argv)
 
-    info = build_app_bundle(DEFAULT_CORE_DIR, output_app_path=args.output, include_icon=not args.no_icon)
-    print(f"Built macOS app: {info['app_path']} (icon={info['icon_built']})")
+    info = build_app_bundle(
+        DEFAULT_CORE_DIR,
+        output_app_path=args.output,
+        include_icon=not args.no_icon,
+        mode=args.mode,
+    )
+    print(f"Built macOS app: {info['app_path']} (mode={info['mode']}, icon={info['icon_built']})")
 
     if args.dmg:
         dmg_dir = os.path.dirname(info["app_path"])

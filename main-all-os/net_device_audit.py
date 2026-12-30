@@ -20,6 +20,24 @@ import urllib.request
 import urllib.error
 from datetime import datetime
 
+from ne_toolkit.models import ToolkitExecutionError
+from ne_toolkit.snmp import (
+    PDU_GET,
+    PDU_RESPONSE,
+    SNMP_V2C,
+    Null,
+    OctetString,
+    SnmpClient,
+    SnmpCodecError,
+    SnmpMessage,
+    SnmpPdu,
+    SnmpVarBind,
+    decode_snmp_message,
+    encode_snmp_message,
+    parse_oid,
+)
+from ne_toolkit.tools_snmp import snmp_sweep
+
 # ─── สี Terminal ────────────────────────────────────────────────────
 
 
@@ -38,50 +56,102 @@ class Colors:
 def is_port_open(ip, port, timeout=2):
     """เช็คสถานะการเปิดของ Port"""
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        res = sock.connect_ex((ip, port))
-        sock.close()
-        return res == 0
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            return sock.connect_ex((ip, port)) == 0
     except Exception:
         return False
 
 
-def check_snmp_community(ip, community="public", timeout=2):
-    """ทดสอบส่ง SNMP v1/v2c GetRequest แพ็กเกจพื้นฐานเพื่อเช็ค Default Community String"""
-    # SNMP v1/v2c GetRequest packet for OID 1.3.6.1.2.1.1.1.0 (sysDescr)
-    # Hex representation for UDP packet with community string
-    comm_bytes = community.encode()
-    comm_len = len(comm_bytes)
-
-    # Simple SNMP v2c GetRequest UDP Payload Template
-    packet = bytearray([
-        0x30, 0x00,  # Sequence header (length will be set)
-        0x02, 0x01, 0x01,  # Version: v2c (1)
-        0x04, comm_len  # Community string header
-    ]) + comm_bytes + bytearray([
-        0xa0, 0x1b,  # PDU Type: GetRequest
-        0x02, 0x04, 0x00, 0x00, 0x00, 0x01,  # Request ID
-        0x02, 0x01, 0x00,  # Error Status: 0
-        0x02, 0x01, 0x00,  # Error Index: 0
-        0x30, 0x0e,  # Varbind List
-        0x30, 0x0c,  # Varbind
-        0x06, 0x08, 0x2b, 0x06, 0x01, 0x02, 0x01, 0x01, 0x01, 0x00,  # OID 1.3.6.1.2.1.1.1.0
-        0x05, 0x00  # Value: Null
-    ])
-
-    # Fix packet length
-    packet[1] = len(packet) - 2
+def check_snmp_community(ip, community="public", timeout=2, port=161):
+    """ทดสอบส่ง SNMPv2c BER GetRequest สำหรับ OID 1.3.6.1.2.1.1.1.0 (sysDescr)"""
+    pdu = SnmpPdu(
+        pdu_type=PDU_GET,
+        request_id=1,
+        varbinds=(SnmpVarBind(parse_oid("1.3.6.1.2.1.1.1.0"), Null()),),
+    )
+    packet = encode_snmp_message(SnmpMessage(version=SNMP_V2C, community=community, pdu=pdu))
 
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        sock.settimeout(timeout)
-        sock.sendto(packet, (ip, 161))
-        data, addr = sock.recvfrom(1024)
-        sock.close()
-        return True if data else False
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(timeout)
+            sock.sendto(packet, (ip, port))
+            data, _addr = sock.recvfrom(2048)
+            if not data:
+                return False
+            try:
+                resp = decode_snmp_message(data)
+                return isinstance(resp.pdu, SnmpPdu) and resp.pdu.pdu_type == PDU_RESPONSE
+            except SnmpCodecError:
+                return data.startswith(b"\x30")
     except Exception:
         return False
+
+
+def _build_dict_candidates(base_words, permute=False):
+    candidates = []
+    seen = set()
+    for w in base_words:
+        word = str(w).strip()
+        if not word:
+            continue
+        variants = [word]
+        if permute:
+            variants.extend([word.lower(), word.upper(), f"{word}123", f"{word}_ro", f"{word}_rw"])
+        for v in variants:
+            if v not in seen:
+                seen.add(v)
+                candidates.append(v)
+    return candidates
+
+
+def snmp_dictionary_audit(
+    ip,
+    wordlist=None,
+    *,
+    port=161,
+    test_rw=False,
+    permute=False,
+    timeout=0.5,
+    client=None,
+):
+    """ตรวจสอบ SNMP Community String เชิงลึก (RO และ RW) ด้วย BER SnmpClient"""
+    default_words = ["public", "private", "community", "cisco", "read", "write", "admin", "monitor", "snmp"]
+    candidates = _build_dict_candidates(wordlist or default_words, permute=permute)
+    snmp = client if client is not None else SnmpClient(timeout=timeout, retries=0)
+    findings = []
+
+    for cand in candidates:
+        try:
+            vbs = snmp.get(ip, cand, ["1.3.6.1.2.1.1.6.0"], port=port)
+        except ToolkitExecutionError:
+            continue
+        if not vbs or vbs[0].value.is_exception:
+            continue
+        access = "RO"
+        if test_rw:
+            loc_str = str(vbs[0].value.to_python() or "")
+            try:
+                snmp.set(
+                    ip,
+                    cand,
+                    [SnmpVarBind(parse_oid("1.3.6.1.2.1.1.6.0"), OctetString(loc_str))],
+                    port=port,
+                )
+                access = "RW"
+            except (ToolkitExecutionError, SnmpCodecError):
+                access = "RO"
+        findings.append(
+            {
+                "type": "SNMP",
+                "community": cand,
+                "access": access,
+                "severity": "CRITICAL" if access == "RW" else "HIGH",
+                "issue": f"SNMP {access} Community String '{cand}' ตอบสนองบนพอร์ต {port}",
+                "recommendation": "อัปเกรดเป็น SNMPv3 หรือจำกัด ACL + เปลี่ยน Community String",
+            }
+        )
+    return findings
 
 
 def audit_network_device(ip):
@@ -137,12 +207,28 @@ def audit_network_device(ip):
     return results
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description="Network Device Security Audit Tool")
-    parser.add_argument("-t", "--target", required=True, help="IP ของอุปกรณ์ Network เป้าหมาย")
-    args = parser.parse_args()
+    parser.add_argument("-t", "--target", required=True, help="IP หรือ Subnet ของอุปกรณ์ Network เป้าหมาย")
+    parser.add_argument("--sweep", action="store_true", help="รัน SNMP Sweep บน IP หรือ CIDR")
+    parser.add_argument("--dict", action="store_true", help="ตรวจสอบ SNMP Community Dictionary (RO/RW)")
+    parser.add_argument("--test-rw", action="store_true", help="ทดสอบสิทธิ์ Write (RW) เมื่อใช้ร่วมกับ --dict")
+    parser.add_argument("--permute", action="store_true", help="ขยายรูปแบบคำค้นเพิ่มเติมเมื่อใช้ร่วมกับ --dict")
+    parser.add_argument("--port", type=int, default=161, help="พอร์ต SNMP (default: 161)")
+    args = parser.parse_args(argv)
 
-    audit_network_device(args.target)
+    if args.sweep:
+        res = snmp_sweep(args.target, port=args.port)
+        print(f"📊 {res['summary']}")
+        return res
+    if args.dict:
+        findings = snmp_dictionary_audit(
+            args.target, port=args.port, test_rw=args.test_rw, permute=args.permute
+        )
+        print(f"📊 SNMP Dictionary Audit ({args.target}): พบ {len(findings)} รายการ")
+        return findings
+
+    return audit_network_device(args.target)
 
 
 if __name__ == "__main__":

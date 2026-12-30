@@ -4,7 +4,7 @@
 
 ## ความต้องการ
 - macOS 12 ขึ้นไป
-- Python 3.11+ (`brew install python` หรือจาก python.org) — **ไม่ต้องติดตั้ง pip package เพิ่ม** สำหรับฟีเจอร์หลัก
+- Python 3.11+ (`brew install python` หรือจาก python.org) และ `PySide6>=6.7` สำหรับรัน Native Desktop App จากซอร์สโค้ด (CLI หลักยังเป็น **Zero External Dependencies**)
 
 ## วิธีติดตั้งและใช้งาน
 
@@ -16,10 +16,10 @@
 ### 2. สร้างโปรแกรม `NE_Scan.app` / `.dmg` จากซอร์สโค้ด
 ```bash
 # รันจาก root ของ repository
-python3 packaging/macos/build_mac_app.py         # สร้าง mac-os/NE_Scan.app
-python3 packaging/macos/build_mac_app.py --dmg   # สร้าง NE_Scan_v<ver>.dmg
+python3 packaging/macos/build_mac_app.py --mode pyinstaller         # สร้าง standalone mac-os/NE_Scan.app
+python3 packaging/macos/build_mac_app.py --mode pyinstaller --dmg   # สร้าง NE_Scan_v<ver>.dmg
 ```
-จะได้ไฟล์ **`mac-os/NE_Scan.app`** พร้อมไอคอน `AppIcon.icns` — ดับเบิลคลิกเปิดหน้า **Desktop Web UI** ได้ทันที
+จะได้ไฟล์ **`mac-os/NE_Scan.app`** แบบ Standalone Native Desktop (PySide6 / Qt 6) พร้อมไอคอน **Infinity (`∞`) `AppIcon.icns`** — ดับเบิลคลิกเปิดหน้าต่างแอพได้ทันทีโดยไม่เปิด Browser
 
 ### 3. ติดตั้งลง `/Applications` + สร้างคำสั่ง `ne-scan`
 ```bash
@@ -34,7 +34,7 @@ cd mac-os
 
 ### 5. อัปเดตแอปและเลือกช่อง Stable / Beta
 - **`stable` (ค่าเริ่มต้น)**: รับเฉพาะเวอร์ชันใช้งานจริง ข้าม build `-beta.` ทั้งหมด
-- **`beta` (opt-in)**: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมป้าย **BETA** ใน Web UI, CLI, `--status` และชื่อแอปใน `.dmg`
+- **`beta` (opt-in)**: รับ Pre-release `vX.Y.Z-beta.YYYYMMDDNN` พร้อมป้าย **BETA** ใน Native Desktop App, CLI, `--status` และชื่อแอปใน `.dmg`
 ```bash
 cd mac-os
 ./update_mac.sh
@@ -43,9 +43,9 @@ cd mac-os
 python3 ../main-all-os/updater.py --channel beta --check
 python3 ../main-all-os/updater.py --channel stable --status
 ```
-หรือสลับช่อง **Stable / Beta** ในหน้า Dashboard ของ Desktop Web UI (มีหน้าต่างยืนยันก่อนเข้าสู่ Beta) ดูเพิ่มที่ [../main-all-os/docs/UPDATE_GUIDE.md](../main-all-os/docs/UPDATE_GUIDE.md)
+หรือสลับช่อง **Stable / Beta** ในหน้า Dashboard ของ Native Desktop App (มีหน้าต่างยืนยันก่อนเข้าสู่ Beta) ดูเพิ่มที่ [../main-all-os/docs/UPDATE_GUIDE.md](../main-all-os/docs/UPDATE_GUIDE.md)
 
-> **สำหรับผู้พัฒนา**: ห้ามแก้เลขเวอร์ชันด้วยมือ — ใช้ `python3 scripts/bump_version.py <version>` จาก root ของ repository
+> **สำหรับผู้พัฒนา**: ห้ามแก้เลขเวอร์ชันด้วยมือ — ใช้ `python3 scripts/bump_version.py <version>` และรัน `python3 scripts/verify_and_pack.py` หลังแก้โค้ดทุกครั้งเพื่อทดสอบ + repack `NE_Scan.app`
 
 ## ที่เก็บไฟล์ผลลัพธ์ (`NE_SCAN_HOME`)
 - หากเปิด `NE_Scan.app` จากในโฟลเดอร์ `NE_Scan/mac-os/` ผลลัพธ์จะบันทึกที่ **`NE_Scan/main-all-os/output/`**

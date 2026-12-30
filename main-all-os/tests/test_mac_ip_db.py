@@ -158,6 +158,15 @@ class TestMacIpDb(unittest.TestCase):
         self.assertEqual(s6["version"], 6)
         self.assertEqual(s6["broadcast"], "-")
 
+        # Separate subnet_mask, binary/hex, VLSM, and mocked PTR
+        with mock.patch("mac_ip_db.socket.gethostbyaddr", return_value=("gw.local", [], ["192.168.10.1"])):
+            s_vlsm = db.calculate_subnet("192.168.10.1", subnet_mask="255.255.255.0", include_subnets=4, resolve_ptr=True)
+        self.assertTrue(s_vlsm["valid"])
+        self.assertEqual(s_vlsm["ip_class"], "Class C")
+        self.assertEqual(s_vlsm["ptr_hostname"], "gw.local")
+        self.assertEqual(len(s_vlsm["vlsm_subnets"]), 4)
+        self.assertEqual(s_vlsm["vlsm_subnets"][0]["cidr"], "192.168.10.0/26")
+
 
 if __name__ == "__main__":
     unittest.main()
