@@ -192,6 +192,9 @@ def check_static_tools(repo_root: Path = REPO_ROOT) -> dict[str, bool]:
 
 
 def pack_and_verify_mac_app(repo_root: Path = REPO_ROOT, pack_mode: str = "auto") -> Path:
+    stale_state = repo_root / "main-all-os" / "data" / "gui_server.state"
+    if stale_state.is_file():
+        stale_state.unlink()
     app_path = repo_root / "mac-os" / "NE_Scan.app"
     _run(
         [

@@ -21,6 +21,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import urllib.error
@@ -577,8 +578,16 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
     app_rebuilt = False
     builder_path = os.path.join(target, "packaging", "macos", "build_mac_app.py")
     if rebuild_mac_app and platform.system().lower() == "darwin" and os.path.isfile(builder_path):
-        rb = subprocess.run([sys.executable, builder_path], cwd=target, capture_output=True, text=True)
-        app_rebuilt = rb.returncode == 0
+        venv_py = os.path.join(target, ".venv", "bin", "python")
+        if os.path.isfile(venv_py) and os.access(venv_py, os.X_OK):
+            py_exe = venv_py
+        elif not getattr(sys, "frozen", False):
+            py_exe = sys.executable
+        else:
+            py_exe = shutil.which("python3")
+        if py_exe:
+            rb = subprocess.run([py_exe, builder_path], cwd=target, capture_output=True, text=True)
+            app_rebuilt = rb.returncode == 0
 
     msg = (
         f"Updated {old_commit} → {new_commit}"

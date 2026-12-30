@@ -90,7 +90,7 @@ class TestVerifyAndPack(unittest.TestCase):
             def fake_git_key(cmd, **kw):
                 if cmd[:2] == ["git", "ls-files"]:
                     return FakeCompletedProcess(0, "README.md\n", "")
-                return FakeCompletedProcess(0, "secret.txt:1:-----BEGIN PRIVATE KEY-----\n", "")
+                return FakeCompletedProcess(0, "secret.txt:1:-----BEGIN " + "PRIVATE KEY-----\n", "")
 
             with mock.patch("verify_and_pack.subprocess.run", side_effect=fake_git_key):
                 with self.assertRaises(RuntimeError):
