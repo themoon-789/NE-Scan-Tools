@@ -131,12 +131,10 @@ class TestNePaths(unittest.TestCase):
 
             def _getcwd_unlinked_in_ne_paths():
                 frame = sys._getframe(1)
-                while frame:
-                    if frame.f_code.co_name == "trace_fn":
-                        return orig_getcwd()
-                    if frame.f_code.co_filename.endswith("ne_paths.py"):
-                        raise OSError("unlinked")
+                while frame and ("unittest" in frame.f_code.co_filename or "mock.py" in frame.f_code.co_filename):
                     frame = frame.f_back
+                if frame and frame.f_code.co_filename.endswith("ne_paths.py"):
+                    raise OSError("unlinked")
                 return orig_getcwd()
 
             with mock.patch("ne_paths.os.getcwd", side_effect=_getcwd_unlinked_in_ne_paths), \
