@@ -544,8 +544,19 @@ def run_probe(
     return result
 
 
+def _configure_utf8_stdio() -> None:
+    """Reconfigure stdout/stderr to UTF-8 on Windows consoles when supported."""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError, AttributeError):
+                continue
+
+
 def main(argv: list[str] | None = None) -> int:
     """CLI entrypoint for `e2e_probe.py`."""
+    _configure_utf8_stdio()
     parser = argparse.ArgumentParser(description="NE_Scan Packaged App E2E Probe")
     parser.add_argument("--negative-tls", action="store_true", help="Assert untrusted HTTPS CA is rejected")
     parser.add_argument("--https-base", default=None, help="Loopback HTTPS base URL")
@@ -567,10 +578,10 @@ def main(argv: list[str] | None = None) -> int:
                 os.makedirs(parent, exist_ok=True)
             with open(rep_target, "w", encoding="utf-8") as fh:
                 json.dump(err_payload, fh, indent=2, ensure_ascii=False)
-        print(json.dumps(err_payload, ensure_ascii=False), file=sys.stderr)
+        print(json.dumps(err_payload, ensure_ascii=True), file=sys.stderr)
         return 1
 
-    print(json.dumps(summary, ensure_ascii=False))
+    print(json.dumps(summary, ensure_ascii=True))
     return 0
 
 

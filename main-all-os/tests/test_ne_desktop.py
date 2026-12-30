@@ -1,5 +1,6 @@
 """Comprehensive offscreen unit tests for ne_scan_desktop.py and ne_desktop/* (100% AST coverage)."""
 
+import contextlib
 import io
 import os
 import sys
@@ -670,23 +671,27 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             "special_ip_ranges": 30,
             "known_ip_services": 40,
         }
-        with mock.patch.object(theme, "load_ui_settings", return_value={"theme": "dark", "geometry": None}), \
-             mock.patch.object(theme, "save_ui_settings"), \
-             mock.patch.object(main_window, "get_system_status", return_value=fake_status), \
-             mock.patch.object(main_window.updater, "check_github_update", return_value={"ok": True, "update_available": False, "current_version": "2.7.0"}), \
-             mock.patch.object(main_window.updater, "save_update_channel"), \
-             mock.patch.object(main_window.updater, "apply_git_update", return_value={"ok": True, "message": "up to date"}), \
-             mock.patch.object(main_window, "open_in_terminal", return_value={"ok": True, "title": "CLI", "mode": "Terminal.app"}), \
-             mock.patch.object(main_window, "run_network_scan_task", return_value={"count": 1, "results": [{"ip": "127.0.0.1"}]}), \
-             mock.patch.object(main_window, "save_network_scan_csv", return_value={"ok": True, "file": "net.csv"}), \
-             mock.patch.object(main_window, "run_port_scan_task", return_value={"target": "127.0.0.1", "preset": "quick", "count": 1, "results": [{"port": 80, "state": "open", "service": "http"}]}), \
-             mock.patch.object(main_window, "export_port_scan_pdf_task", return_value={"ok": True, "file": "p.pdf", "path": "/tmp/p.pdf"}), \
-             mock.patch.object(main_window, "get_api_key_status_task", return_value={"ipinfo_configured": True, "ipinfo_masked": "abcd...efgh", "virustotal_configured": True, "virustotal_masked": "1234...5678", "keys_file": "/tmp/api_keys.json"}), \
-             mock.patch.object(main_window, "save_api_keys_task", return_value={"ok": True}), \
-             mock.patch.object(main_window, "update_ipinfo_db_task", return_value={"ok": True, "total_rows": 400}), \
-             mock.patch.object(main_window, "perform_lookup", return_value={"ok": True, "type": "ip", "data": {"ip": "127.0.0.1"}, "display": {"cards": [{"label": "IP", "value": "127.0.0.1", "sub": "IPv4"}], "detail_rows": [{"category": "Class", "field": "IP", "value": "127.0.0.1"}], "intel_rows": [{"source": "VT", "field": "Verdict", "value": "CLEAN", "status": "OK"}]}}), \
-             mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
-             mock.patch.object(QMessageBox, "information"):
+        with contextlib.ExitStack() as stack:
+            for ctx in (
+                mock.patch.object(theme, "load_ui_settings", return_value={"theme": "dark", "geometry": None}),
+                mock.patch.object(theme, "save_ui_settings"),
+                mock.patch.object(main_window, "get_system_status", return_value=fake_status),
+                mock.patch.object(main_window.updater, "check_github_update", return_value={"ok": True, "update_available": False, "current_version": "2.7.0"}),
+                mock.patch.object(main_window.updater, "save_update_channel"),
+                mock.patch.object(main_window.updater, "apply_git_update", return_value={"ok": True, "message": "up to date"}),
+                mock.patch.object(main_window, "open_in_terminal", return_value={"ok": True, "title": "CLI", "mode": "Terminal.app"}),
+                mock.patch.object(main_window, "run_network_scan_task", return_value={"count": 1, "results": [{"ip": "127.0.0.1"}]}),
+                mock.patch.object(main_window, "save_network_scan_csv", return_value={"ok": True, "file": "net.csv"}),
+                mock.patch.object(main_window, "run_port_scan_task", return_value={"target": "127.0.0.1", "preset": "quick", "count": 1, "results": [{"port": 80, "state": "open", "service": "http"}]}),
+                mock.patch.object(main_window, "export_port_scan_pdf_task", return_value={"ok": True, "file": "p.pdf", "path": "/tmp/p.pdf"}),
+                mock.patch.object(main_window, "get_api_key_status_task", return_value={"ipinfo_configured": True, "ipinfo_masked": "abcd...efgh", "virustotal_configured": True, "virustotal_masked": "1234...5678", "keys_file": "/tmp/api_keys.json"}),
+                mock.patch.object(main_window, "save_api_keys_task", return_value={"ok": True}),
+                mock.patch.object(main_window, "update_ipinfo_db_task", return_value={"ok": True, "total_rows": 400}),
+                mock.patch.object(main_window, "perform_lookup", return_value={"ok": True, "type": "ip", "data": {"ip": "127.0.0.1"}, "display": {"cards": [{"label": "IP", "value": "127.0.0.1", "sub": "IPv4"}], "detail_rows": [{"category": "Class", "field": "IP", "value": "127.0.0.1"}], "intel_rows": [{"source": "VT", "field": "Verdict", "value": "CLEAN", "status": "OK"}]}}),
+                mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes),
+                mock.patch.object(QMessageBox, "information"),
+            ):
+                stack.enter_context(ctx)
             win = main_window.NEScanMainWindow(_APP, initial_theme="dark")
             win.pool = mock.MagicMock()
             win.pool.start.side_effect = _sync_pool_start

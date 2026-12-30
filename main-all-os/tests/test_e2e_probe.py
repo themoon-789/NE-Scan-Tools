@@ -389,6 +389,16 @@ class TestE2EProbe(unittest.TestCase):
                     self.assertIn("NE_SCAN_E2E_HTTPS_BASE is required", err_s.getvalue())
                     self.assertFalse(json.loads(rep_err.read_text(encoding="utf-8"))["ok"])
 
+                # _configure_utf8_stdio handles reconfigurable and failing streams safely
+                good_stream = mock.MagicMock()
+                bad_stream = mock.MagicMock()
+                bad_stream.reconfigure.side_effect = ValueError("non-text")
+                with mock.patch.object(e2e_probe.sys, "stdout", good_stream), \
+                     mock.patch.object(e2e_probe.sys, "stderr", bad_stream):
+                    e2e_probe._configure_utf8_stdio()
+                good_stream.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
+                bad_stream.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
+
                 # Negative TLS error branch when untrusted endpoint unexpectedly succeeds
                 fake_resp = mock.MagicMock()
                 fake_resp.__enter__.return_value = fake_resp

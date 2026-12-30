@@ -73,7 +73,18 @@ def _run_bundled_module(module_relpath, extra_args=None):
         sys.argv = saved_argv
 
 
+def _configure_utf8_stdio():
+    """ตั้งค่า stdout/stderr เป็น UTF-8 บน Windows console เมื่อ stream รองรับ reconfigure"""
+    for stream in (sys.stdout, sys.stderr):
+        if stream is not None and hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (OSError, ValueError, AttributeError):
+                continue
+
+
 def main(argv=None):
+    _configure_utf8_stdio()
     ne_tls.configure_process_ssl_env()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if len(raw_argv) >= 2 and raw_argv[0] == "--run-module":

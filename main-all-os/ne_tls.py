@@ -37,7 +37,7 @@ def resolve_ca_bundle() -> str | None:
     if (
         ssl_cert_file
         and os.path.isfile(ssl_cert_file)
-        and os.path.normpath(ssl_cert_file) != _MACOS_DEFAULT_CA
+        and os.path.normpath(ssl_cert_file) != os.path.normpath(_MACOS_DEFAULT_CA)
     ):
         return ssl_cert_file
 
@@ -78,6 +78,6 @@ def configure_process_ssl_env() -> str | None:
     """ตั้งค่า SSL_CERT_FILE ให้ process หากยังไม่ถูกกำหนดหรือเป็นค่า default ของ macOS"""
     bundle = resolve_ca_bundle()
     current = os.environ.get("SSL_CERT_FILE", "").strip()
-    if bundle and (not current or os.path.normpath(current) == _MACOS_DEFAULT_CA):
+    if bundle and (not current or os.path.normpath(current) == os.path.normpath(_MACOS_DEFAULT_CA)):
         os.environ["SSL_CERT_FILE"] = bundle
     return bundle

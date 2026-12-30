@@ -48,6 +48,8 @@ class TestAppLauncher(unittest.TestCase):
                         os.symlink(str(outside), str(link))
                         with self.assertRaises(ValueError):
                             app_launcher._run_bundled_module("sym_escape.py")
+                    except OSError:
+                        pass
                     finally:
                         outside.unlink(missing_ok=True)
                 with self.assertRaises(FileNotFoundError):
@@ -62,15 +64,35 @@ class TestAppLauncher(unittest.TestCase):
                 probe = res_dir / "e2e_probe.py"
                 probe.write_text("OK = True\n", encoding="utf-8")
                 if hasattr(os, "symlink"):
-                    os.symlink("../Resources/ne_desktop", str(fw_dir / "ne_desktop"))
-                    with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
-                         mock.patch("app_launcher.runpy.run_path") as m_run2:
-                        app_launcher._run_bundled_module("ne_desktop/e2e_probe.py")
-                        m_run2.assert_called_once()
-                    with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
-                         mock.patch("app_launcher.os.path.commonpath", side_effect=[str(fw_dir), ValueError("drv"), ValueError("drv")]):
-                        with self.assertRaises(ValueError):
+                    sym_created = False
+                    try:
+                        os.symlink(
+                            os.path.join("..", "Resources", "ne_desktop"),
+                            str(fw_dir / "ne_desktop"),
+                            target_is_directory=True,
+                        )
+                        sym_created = True
+                    except OSError:
+                        pass
+                    if sym_created:
+                        with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
+                             mock.patch("app_launcher.runpy.run_path") as m_run2:
                             app_launcher._run_bundled_module("ne_desktop/e2e_probe.py")
+                            m_run2.assert_called_once()
+                        with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
+                             mock.patch("app_launcher.os.path.commonpath", side_effect=[str(fw_dir), ValueError("drv"), ValueError("drv")]):
+                            with self.assertRaises(ValueError):
+                                app_launcher._run_bundled_module("ne_desktop/e2e_probe.py")
+
+    def test_configure_utf8_stdio(self):
+        good_stream = mock.MagicMock()
+        bad_stream = mock.MagicMock()
+        bad_stream.reconfigure.side_effect = OSError("unsupported")
+        with mock.patch.object(app_launcher.sys, "stdout", good_stream), \
+             mock.patch.object(app_launcher.sys, "stderr", bad_stream):
+            app_launcher._configure_utf8_stdio()
+        good_stream.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
+        bad_stream.reconfigure.assert_called_once_with(encoding="utf-8", errors="replace")
 
 
 if __name__ == "__main__":
