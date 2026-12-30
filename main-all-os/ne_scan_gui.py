@@ -43,6 +43,11 @@ import vuln_scanner
 
 ALLOWED_OUTPUT_EXTS = {".html", ".json", ".csv", ".mmd", ".txt"}
 
+_PREVIEW_LOCK = threading.Lock()
+_TOPO_PREVIEWS = {}
+_SCAN_PREVIEWS = {}
+_MAX_PREVIEWS = 12
+
 TERMINAL_TOOLS = {
     "main": ("main.py", False, "NE_Scan Interactive CLI"),
     "monitor": ("monitor.py", False, "Continuous Network Monitor"),
@@ -284,18 +289,110 @@ class JobManager:
             return sum(1 for j in self._jobs.values() if j["status"] == "running")
 
 
-def _run_network_scan_task(target, threads=100, save_csv=True):
+def _cache_preview(store, key, value):
+    with _PREVIEW_LOCK:
+        store[key] = value
+        while len(store) > _MAX_PREVIEWS:
+            oldest = next(iter(store))
+            store.pop(oldest, None)
+
+
+def _get_preview(store, key):
+    with _PREVIEW_LOCK:
+        return store.get(key)
+
+
+def _extract_map_devices(topo):
+    """ดึงรายการอุปกรณ์จริงจาก Topology สำหรับแสดงตาราง MAC → Vendor ใน Web UI"""
+    devices = []
+    for n in topo.get("nodes", []):
+        if not isinstance(n, dict) or n.get("is_virtual"):
+            continue
+        devices.append({
+            "ip": n.get("ip", ""),
+            "mac": n.get("mac", "N/A"),
+            "mac_oui": n.get("mac_oui", "N/A"),
+            "mac_type": n.get("mac_type", "-"),
+            "vendor": n.get("vendor", "Unknown"),
+            "device_type": n.get("device_type", "-"),
+            "role": n.get("role", "unknown"),
+            "role_label": n.get("role_label", ""),
+            "hostname": n.get("hostname", "N/A"),
+            "os": n.get("os", "Unknown"),
+            "open_ports": n.get("open_ports", []),
+        })
+    return devices
+
+
+def _save_topo_files(topo, network_name=""):
+    """บันทึกไฟล์แผนผัง HTML, JSON และ Mermaid ลง output/ ด้วยชื่อเครือข่าย"""
+    clean_name = str(network_name or "").strip()
+    if clean_name and isinstance(topo, dict):
+        topo.setdefault("meta", {})["network_name"] = clean_name
+    slug = network_mapper.sanitize_network_name(
+        clean_name or (topo.get("meta") or {}).get("network_name", "")
+    )
+    prefix = f"{slug}_" if slug else "network_map_"
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    html_name = f"{prefix}{ts}.html"
+    json_name = f"{prefix}{ts}.json"
+    mmd_name = f"{prefix}{ts}.mmd"
+    network_mapper.save_outputs(
+        topo,
+        html_out=ne_paths.out_path(html_name),
+        json_out=ne_paths.out_path(json_name),
+        mermaid_out=ne_paths.out_path(mmd_name),
+        open_browser=False,
+    )
+    return html_name, json_name, mmd_name
+
+
+def _run_network_scan_task(target, threads=100, save_csv=True, network_name=""):
     ips = network_scanner.parse_target(target)
     if not ips:
         raise ValueError(f"Invalid target: {target}")
     results = network_scanner.run_scan(ips, max_threads=min(max(1, int(threads)), 500))
+    clean_name = str(network_name or "").strip()
+    scan_id = uuid.uuid4().hex[:10]
+    _cache_preview(_SCAN_PREVIEWS, scan_id, {"target": target, "network_name": clean_name, "results": results})
     saved_file = None
     if results and save_csv:
+        slug = network_mapper.sanitize_network_name(clean_name)
+        prefix = f"{slug}_" if slug else "network_scan_"
         ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-        fname = f"network_scan_{ts}.csv"
+        fname = f"{prefix}{ts}.csv"
         network_scanner.export_results(results, fname)
         saved_file = fname
-    return {"target": target, "count": len(results), "results": results, "file": saved_file}
+    return {
+        "scan_id": scan_id,
+        "target": target,
+        "network_name": clean_name,
+        "saved": bool(saved_file),
+        "count": len(results),
+        "results": results,
+        "file": saved_file,
+    }
+
+
+def _run_save_network_scan_task(scan_id, network_name=""):
+    cached = _get_preview(_SCAN_PREVIEWS, scan_id)
+    if not cached:
+        raise ValueError("Scan session not found or expired")
+    results = cached.get("results") or []
+    if not results:
+        raise ValueError("No discovered devices to save")
+    clean_name = str(network_name or cached.get("network_name") or "").strip()
+    slug = network_mapper.sanitize_network_name(clean_name)
+    prefix = f"{slug}_" if slug else "network_scan_"
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    fname = f"{prefix}{ts}.csv"
+    network_scanner.export_results(results, fname)
+    return {
+        "ok": True,
+        "file": fname,
+        "url": f"/files/{urllib.parse.quote(fname)}",
+        "network_name": clean_name,
+    }
 
 
 def _run_port_scan_task(target, preset="quick", custom_ports=""):
@@ -342,35 +439,131 @@ def _run_vuln_scan_task(target):
     return {"target": target, "summary": counts, "count": len(findings), "findings": findings, "file": fname}
 
 
-def _run_map_task(target="", input_file="", no_public_ip=True):
+def _run_map_task(
+    target="",
+    input_file="",
+    no_public_ip=True,
+    network_name="",
+    auto_save=True,
+    online_oui=False,
+):
+    clean_name = str(network_name or "").strip()
     if input_file:
-        hosts, meta, existing_topo = network_mapper.load_hosts_from_file(input_file)
-        topo = existing_topo if existing_topo is not None else network_mapper.build_topology_data(hosts, meta=meta)
+        hosts, meta, existing_topo = network_mapper.load_hosts_from_file(
+            input_file, online_oui=online_oui
+        )
+        if clean_name:
+            meta["network_name"] = clean_name
+        if existing_topo is not None:
+            topo = existing_topo
+            if clean_name and isinstance(topo, dict):
+                topo.setdefault("meta", {})["network_name"] = clean_name
+        else:
+            topo = network_mapper.build_topology_data(hosts, meta=meta)
     else:
         target = (target or "").strip()
         if not target:
             raise ValueError("Target subnet or input file is required")
         topo = network_mapper.scan_targets_for_map(
-            target, scan_ports=True, max_threads=100, detect_public_ip=not no_public_ip
+            target,
+            scan_ports=True,
+            max_threads=100,
+            detect_public_ip=not no_public_ip,
+            network_name=clean_name,
+            online_oui=online_oui,
         )
         if topo is None:
             raise ValueError(f"Invalid target subnet: {target}")
 
-    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    html_name = f"network_map_{ts}.html"
-    json_name = f"network_map_{ts}.json"
-    network_mapper.save_outputs(
-        topo,
-        html_out=ne_paths.out_path(html_name),
-        json_out=ne_paths.out_path(json_name),
-        open_browser=False,
-    )
+    preview_id = uuid.uuid4().hex[:10]
+    _cache_preview(_TOPO_PREVIEWS, preview_id, topo)
+
+    html_name = None
+    json_name = None
+    mmd_name = None
+    if auto_save:
+        html_name, json_name, mmd_name = _save_topo_files(topo, network_name=clean_name)
+        html_url = f"/files/{urllib.parse.quote(html_name)}"
+    else:
+        html_url = f"/preview/{preview_id}"
+
+    effective_name = clean_name or ((topo.get("meta") or {}).get("network_name") if isinstance(topo, dict) else "") or ""
     return {
+        "preview_id": preview_id,
+        "saved": bool(auto_save),
+        "network_name": effective_name,
+        "html_file": html_name,
+        "html_url": html_url,
+        "json_file": json_name,
+        "mermaid_file": mmd_name,
+        "node_count": len(topo.get("nodes", [])),
+        "summary": topo.get("summary", {}) if isinstance(topo, dict) else {},
+        "devices": _extract_map_devices(topo) if isinstance(topo, dict) else [],
+    }
+
+
+def _run_save_map_task(preview_id, network_name=""):
+    topo = _get_preview(_TOPO_PREVIEWS, preview_id)
+    if topo is None:
+        raise ValueError("Topology preview not found or expired")
+    clean_name = str(network_name or "").strip()
+    html_name, json_name, mmd_name = _save_topo_files(topo, network_name=clean_name)
+    effective_name = clean_name or (topo.get("meta") or {}).get("network_name", "")
+    return {
+        "ok": True,
+        "preview_id": preview_id,
+        "saved": True,
+        "network_name": effective_name,
         "html_file": html_name,
         "html_url": f"/files/{urllib.parse.quote(html_name)}",
         "json_file": json_name,
-        "node_count": len(topo.get("nodes", [])),
+        "mermaid_file": mmd_name,
     }
+
+
+def _run_resolve_map_macs_task(preview_id, online_oui=True):
+    topo = _get_preview(_TOPO_PREVIEWS, preview_id)
+    if topo is None:
+        raise ValueError("Topology preview not found or expired")
+    nodes = [n for n in topo.get("nodes", []) if isinstance(n, dict) and not n.get("is_virtual")]
+    network_mapper.resolve_hosts_mac_vendors(nodes, online_oui=online_oui)
+    resolved = sum(1 for n in nodes if n.get("mac", "N/A") != "N/A" and n.get("vendor", "Unknown") != "Unknown")
+    unknown = sum(1 for n in nodes if n.get("mac", "N/A") != "N/A" and n.get("vendor", "Unknown") == "Unknown")
+    by_vendor = {}
+    for n in nodes:
+        v = n.get("vendor", "Unknown")
+        by_vendor[v] = by_vendor.get(v, 0) + 1
+    summary = topo.setdefault("summary", {})
+    summary["mac_resolved_count"] = resolved
+    summary["mac_unknown_count"] = unknown
+    summary["by_vendor"] = dict(sorted(by_vendor.items(), key=lambda kv: (-kv[1], kv[0]))[:15])
+    return {
+        "ok": True,
+        "preview_id": preview_id,
+        "summary": summary,
+        "devices": _extract_map_devices(topo),
+    }
+
+
+def _run_delete_output_file_task(filename):
+    fpath = safe_output_file(filename)
+    if fpath is None:
+        return {"ok": False, "error": "File not found"}
+    os.remove(fpath)
+    return {"ok": True, "deleted": filename}
+
+
+def _run_clear_output_task():
+    base = os.path.abspath(ne_paths.OUTPUT_DIR)
+    if not os.path.isdir(base):
+        return {"ok": True, "deleted_count": 0}
+    deleted = 0
+    for name in os.listdir(base):
+        full = os.path.join(base, name)
+        if os.path.isfile(full):
+            os.remove(full)
+            deleted += 1
+    return {"ok": True, "deleted_count": deleted}
 
 
 def _run_update_oui_task():
@@ -535,11 +728,15 @@ def build_dashboard_html(token):
 
   <section id="tab-net" class="tab">
     <h2>🌐 Network Scanner</h2>
-    <p class="sub">ค้นหาอุปกรณ์ออนไลน์พร้อม IP, MAC, Vendor, Device Type และ OS (บันทึก CSV ลง output/ อัตโนมัติ)</p>
+    <p class="sub">ค้นหาอุปกรณ์ออนไลน์พร้อม IP, MAC, Vendor, Device Type และ OS (ตั้งชื่อเครือข่ายและเลือก Save / Auto-save ได้)</p>
     <div class="card">
       <div class="row">
         <input id="netTarget" placeholder="เช่น 192.168.1.0/24 หรือ 192.168.1.1-50">
-        <input id="netThreads" type="number" value="100" min="1" max="500" style="min-width:110px;width:110px">
+        <input id="netName" placeholder="ชื่อเครือข่าย (เช่น Office-LAN)">
+        <input id="netThreads" type="number" value="100" min="1" max="500" style="min-width:95px;width:95px">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+          <input id="netAutoSave" type="checkbox" checked style="min-width:auto;width:auto"> Auto-save CSV
+        </label>
         <button class="btn" onclick="startNetScan()">เริ่มสแกน</button>
       </div>
       <div class="status-msg" id="netMsg"></div>
@@ -586,16 +783,25 @@ def build_dashboard_html(token):
 
   <section id="tab-map" class="tab">
     <h2>🗺️ Network Topology Mapper</h2>
-    <p class="sub">สร้างแผนผัง Interactive HTML5/SVG จากการสแกนสด หรือนำเข้าไฟล์ CSV/JSON เดิม</p>
+    <p class="sub">สร้างแผนผัง Interactive HTML5/SVG จากการสแกนสด หรือนำเข้าไฟล์ CSV/JSON พร้อมจับคู่ MAC Address → Vendor/อุปกรณ์ และตั้งชื่อบันทึก</p>
     <div class="card">
       <div class="row">
         <input id="mapTarget" placeholder="Subnet เช่น 192.168.1.0/24">
+        <input id="mapNetworkName" placeholder="ชื่อเครือข่ายที่สแกน (เช่น Office-Floor2, CCTV-LAN)">
         <button class="btn" onclick="startMapLive()">สแกนและสร้างแผนผัง</button>
       </div>
       <div class="row">
-        <select id="mapInputFile" style="min-width:300px"></select>
+        <select id="mapInputFile" style="min-width:280px"></select>
         <button class="btn sec" onclick="startMapFromFile()">สร้างจากไฟล์ที่เลือก</button>
         <button class="btn sec" onclick="loadInputs()">รีเฟรชรายการไฟล์</button>
+      </div>
+      <div class="row" style="margin-bottom:4px">
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+          <input id="mapAutoSave" type="checkbox" checked style="min-width:auto;width:auto"> 💾 Auto-save ลง output/ อัตโนมัติ
+        </label>
+        <label style="display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer">
+          <input id="mapOnlineOui" type="checkbox" style="min-width:auto;width:auto"> 🌐 ค้น MAC ที่ไม่พบในเครื่องจากอินเทอร์เน็ต (Online OUI)
+        </label>
       </div>
       <div class="status-msg" id="mapMsg"></div>
       <div id="mapResult"></div>
@@ -629,7 +835,9 @@ def build_dashboard_html(token):
     <div class="card">
       <div class="row">
         <button class="btn sec" onclick="loadReports()">รีเฟรชรายการ</button>
+        <button class="btn danger" onclick="clearAllReports()">🧹 Clear Output ทั้งหมด</button>
       </div>
+      <div class="status-msg" id="reportsMsg"></div>
       <div id="reportsList"></div>
     </div>
   </section>
@@ -702,19 +910,40 @@ async function loadStatus() {{
   if (!document.getElementById("mapTarget").value) document.getElementById("mapTarget").value = s.default_subnet;
 }}
 
+let lastNetScanId = null;
+
 async function startNetScan() {{
   const target = document.getElementById("netTarget").value.trim();
+  const network_name = document.getElementById("netName").value.trim();
   const threads = parseInt(document.getElementById("netThreads").value || "100", 10);
+  const save_csv = document.getElementById("netAutoSave").checked;
   const msg = document.getElementById("netMsg");
   const out = document.getElementById("netResult");
   out.innerHTML = "";
-  const resp = await apiPost("/api/scan/network", {{ target, threads, save_csv: true }});
+  const resp = await apiPost("/api/scan/network", {{ target, threads, save_csv, network_name }});
   if (!resp.ok) {{ msg.textContent = "❌ " + resp.error; return; }}
   pollJob(resp.job_id, msg, r => {{
+    lastNetScanId = r.scan_id;
     let rows = (r.results || []).map(h => `<tr><td>${{esc(h.ip)}}</td><td>${{esc(h.mac)}}</td><td>${{esc(h.vendor)}}</td><td>${{esc(h.os)}}</td><td>${{esc(h.device_type)}}</td><td>${{esc(h.hostname)}}</td></tr>`).join("");
-    out.innerHTML = `<p>พบ <b>${{r.count}}</b> อุปกรณ์ ${{r.file ? '· บันทึกที่ <a class="link" target="_blank" href="/files/' + encodeURIComponent(r.file) + '">' + esc(r.file) + '</a>' : ""}}</p>
+    const savedBadge = r.file ? `· บันทึกแล้วที่ <a class="link" target="_blank" href="/files/${{encodeURIComponent(r.file)}}">${{esc(r.file)}}</a>` : "· (ยังไม่ได้บันทึก — กด Save เพื่อเก็บ CSV)";
+    out.innerHTML = `<div class="row" style="margin-top:8px">
+        <span>พบ <b>${{r.count}}</b> อุปกรณ์ ${{savedBadge}}</span>
+        <input id="netSaveName" value="${{esc(r.network_name || network_name)}}" placeholder="ตั้งชื่อไฟล์ CSV (เช่น Office-LAN)">
+        <button class="btn sec" onclick="saveNetScan()">💾 Save CSV</button>
+      </div>
+      <div id="netSaveMsg" class="status-msg"></div>
       <table><thead><tr><th>IP</th><th>MAC</th><th>Vendor</th><th>OS</th><th>Type</th><th>Hostname</th></tr></thead><tbody>${{rows || '<tr><td colspan="6">ไม่พบอุปกรณ์</td></tr>'}}</tbody></table>`;
   }});
+}}
+
+async function saveNetScan() {{
+  if (!lastNetScanId) return;
+  const network_name = (document.getElementById("netSaveName")?.value || "").trim();
+  const msgEl = document.getElementById("netSaveMsg");
+  const resp = await apiPost("/api/scan/network/save", {{ scan_id: lastNetScanId, network_name }});
+  if (!resp.ok) {{ msgEl.textContent = "❌ " + (resp.error || "Save failed"); return; }}
+  msgEl.innerHTML = `✅ บันทึก CSV แล้ว: <a class="link" target="_blank" href="${{esc(resp.url)}}">${{esc(resp.file)}}</a>`;
+  loadInputs();
 }}
 
 async function startPortScan() {{
@@ -757,29 +986,137 @@ async function loadInputs() {{
   sel.innerHTML = (data.files || []).map(f => `<option value="${{esc(f.path)}}">${{esc(f.label)}}</option>`).join("") || '<option value="">(ไม่พบไฟล์ CSV/JSON)</option>';
 }}
 
+let lastMapResult = null;
+
+function renderMapDevicesTable() {{
+  const tbody = document.getElementById("mapDevBody");
+  if (!tbody || !lastMapResult) return;
+  const q = (document.getElementById("mapDevFilter")?.value || "").trim().toLowerCase();
+  const filtered = (lastMapResult.devices || []).filter(d => {{
+    if (!q) return true;
+    const ports = (d.open_ports || []).map(p => `${{p.port}}/${{p.service}}`).join(" ");
+    const hay = `${{d.ip}} ${{d.mac}} ${{d.mac_oui}} ${{d.vendor}} ${{d.device_type}} ${{d.hostname}} ${{d.os}} ${{ports}}`.toLowerCase();
+    return hay.includes(q);
+  }});
+  tbody.innerHTML = filtered.map(d => {{
+    const ports = (d.open_ports || []).map(p => `${{p.port}}/${{p.service}}`).join(", ") || "-";
+    const vendBadge = d.vendor && d.vendor !== "Unknown"
+      ? `<span class="badge b-ok">${{esc(d.vendor)}}</span>`
+      : `<span class="badge b-high">Unknown</span>`;
+    return `<tr>
+      <td><b>${{esc(d.ip)}}</b></td>
+      <td style="font-family:monospace;color:var(--yellow)">${{esc(d.mac || "N/A")}}</td>
+      <td style="font-size:12px;color:var(--muted)">${{esc(d.mac_oui || "-")}}<br>${{esc(d.mac_type || "")}}</td>
+      <td>${{vendBadge}}</td>
+      <td>${{esc(d.device_type || d.role_label || "-")}}</td>
+      <td>${{esc(d.hostname || "N/A")}}<br><span style="font-size:11.5px;color:var(--muted)">${{esc(d.os || "-")}}</span></td>
+      <td style="font-size:12px">${{esc(ports)}}</td>
+    </tr>`;
+  }}).join("") || '<tr><td colspan="7">ไม่พบอุปกรณ์ตามเงื่อนไข</td></tr>';
+}}
+
+function renderMapOutput(r) {{
+  lastMapResult = r;
+  const out = document.getElementById("mapResult");
+  const sum = r.summary || {{}};
+  const byVendor = Object.entries(sum.by_vendor || {{}}).slice(0, 6)
+    .map(([v, c]) => `<span class="badge b-med" style="margin-right:4px">${{esc(v)}} (${{c}})</span>`).join("");
+  const savedInfo = r.saved && r.html_file
+    ? `<span class="badge b-ok">บันทึกแล้ว</span> <a class="link" target="_blank" href="${{esc(r.html_url)}}">${{esc(r.html_file)}}</a>` +
+      (r.json_file ? ` · <a class="link" target="_blank" href="/files/${{encodeURIComponent(r.json_file)}}">${{esc(r.json_file)}}</a>` : "") +
+      (r.mermaid_file ? ` · <a class="link" target="_blank" href="/files/${{encodeURIComponent(r.mermaid_file)}}">${{esc(r.mermaid_file)}}</a>` : "")
+    : `<span class="badge b-high">Preview (ยังไม่บันทึกลง output/)</span>`;
+
+  out.innerHTML = `
+    <div style="margin-top:10px;padding:12px;background:var(--panel2);border:1px solid var(--border);border-radius:10px">
+      <div class="row" style="justify-content:space-between">
+        <div>
+          <b>แผนผังพร้อมใช้งาน (${{r.node_count}} nodes · ${{sum.total_devices ?? (r.devices || []).length}} อุปกรณ์)</b>
+          ${{r.network_name ? `· เครือข่าย: <span class="badge b-ok">${{esc(r.network_name)}}</span>` : ""}}
+          <div style="font-size:12.5px;color:var(--muted);margin-top:4px">
+            MAC ทราบผู้ผลิต: <b>${{sum.mac_resolved_count ?? 0}}</b> / ${{sum.mac_total_count ?? 0}}
+            · ไม่ทราบผู้ผลิต: <b>${{sum.mac_unknown_count ?? 0}}</b>
+          </div>
+          <div style="margin-top:6px">${{byVendor}}</div>
+        </div>
+        <div class="row" style="margin-bottom:0">
+          <a class="btn" style="text-decoration:none" target="_blank" href="${{esc(r.html_url)}}">🌐 เปิดแผนผัง Interactive HTML ↗</a>
+        </div>
+      </div>
+      <div class="row" style="margin-top:10px;margin-bottom:6px">
+        <input id="mapSaveName" value="${{esc(r.network_name || "")}}" placeholder="ตั้งชื่อเครือข่ายก่อนบันทึก (เช่น BranchA-LAN)">
+        <button class="btn sec" onclick="saveCurrentMap()">💾 Save ลง output/ (HTML + JSON + Mermaid)</button>
+        <button class="btn sec" onclick="resolveMapMacsOnline()">🔎 ค้น MAC ที่ยังไม่ทราบผู้ผลิต (Online)</button>
+      </div>
+      <div id="mapSaveStatus" style="font-size:12.5px;margin-bottom:8px">${{savedInfo}}</div>
+      <div class="row" style="margin-bottom:6px">
+        <input id="mapDevFilter" placeholder="🔍 กรองตาม IP, MAC, Vendor, ประเภทอุปกรณ์..." oninput="renderMapDevicesTable()" style="min-width:290px">
+      </div>
+      <div style="max-height:360px;overflow:auto">
+        <table>
+          <thead><tr><th>IP Address</th><th>MAC Address</th><th>OUI / Type</th><th>Vendor (ของอะไร)</th><th>Device Type</th><th>Hostname / OS</th><th>Ports</th></tr></thead>
+          <tbody id="mapDevBody"></tbody>
+        </table>
+      </div>
+    </div>`;
+  renderMapDevicesTable();
+}}
+
 async function startMapLive() {{
   const target = document.getElementById("mapTarget").value.trim();
+  const network_name = document.getElementById("mapNetworkName").value.trim();
+  const auto_save = document.getElementById("mapAutoSave").checked;
+  const online_oui = document.getElementById("mapOnlineOui").checked;
   const msg = document.getElementById("mapMsg");
   const out = document.getElementById("mapResult");
   out.innerHTML = "";
-  const resp = await apiPost("/api/map", {{ target, no_public_ip: true }});
+  const resp = await apiPost("/api/map", {{ target, no_public_ip: true, network_name, auto_save, online_oui }});
   if (!resp.ok) {{ msg.textContent = "❌ " + resp.error; return; }}
   pollJob(resp.job_id, msg, r => {{
-    out.innerHTML = `<p>สร้างแผนผังสำเร็จ (${{r.node_count}} nodes) — <a class="link" target="_blank" href="${{esc(r.html_url)}}">เปิดแผนผัง Interactive HTML ↗</a></p>`;
+    renderMapOutput(r);
+    if (r.saved) loadInputs();
   }});
 }}
 
 async function startMapFromFile() {{
   const input_file = document.getElementById("mapInputFile").value;
+  const network_name = document.getElementById("mapNetworkName").value.trim();
+  const auto_save = document.getElementById("mapAutoSave").checked;
+  const online_oui = document.getElementById("mapOnlineOui").checked;
   const msg = document.getElementById("mapMsg");
   const out = document.getElementById("mapResult");
   out.innerHTML = "";
   if (!input_file) {{ msg.textContent = "❌ กรุณาเลือกไฟล์"; return; }}
-  const resp = await apiPost("/api/map", {{ input_file }});
+  const resp = await apiPost("/api/map", {{ input_file, network_name, auto_save, online_oui }});
   if (!resp.ok) {{ msg.textContent = "❌ " + resp.error; return; }}
   pollJob(resp.job_id, msg, r => {{
-    out.innerHTML = `<p>สร้างแผนผังสำเร็จ (${{r.node_count}} nodes) — <a class="link" target="_blank" href="${{esc(r.html_url)}}">เปิดแผนผัง Interactive HTML ↗</a></p>`;
+    renderMapOutput(r);
+    if (r.saved) loadInputs();
   }});
+}}
+
+async function saveCurrentMap() {{
+  if (!lastMapResult || !lastMapResult.preview_id) return;
+  const network_name = (document.getElementById("mapSaveName")?.value || "").trim();
+  const st = document.getElementById("mapSaveStatus");
+  st.textContent = "⏳ กำลังบันทึกไฟล์...";
+  const resp = await apiPost("/api/map/save", {{ preview_id: lastMapResult.preview_id, network_name }});
+  if (!resp.ok) {{ st.textContent = "❌ " + (resp.error || "Save failed"); return; }}
+  lastMapResult = Object.assign({{}}, lastMapResult, resp);
+  renderMapOutput(lastMapResult);
+  loadInputs();
+}}
+
+async function resolveMapMacsOnline() {{
+  if (!lastMapResult || !lastMapResult.preview_id) return;
+  const st = document.getElementById("mapSaveStatus");
+  st.textContent = "⏳ กำลังค้นหา MAC Address จากฐานข้อมูลและ Online OUI...";
+  const resp = await apiPost("/api/map/resolve-macs", {{ preview_id: lastMapResult.preview_id, online_oui: true }});
+  if (!resp.ok) {{ st.textContent = "❌ " + (resp.error || "Lookup failed"); return; }}
+  lastMapResult.devices = resp.devices || lastMapResult.devices;
+  lastMapResult.summary = resp.summary || lastMapResult.summary;
+  renderMapOutput(lastMapResult);
+  loadStatus();
 }}
 
 async function runLookup() {{
@@ -829,9 +1166,26 @@ async function loadReports() {{
   const res = await fetch("/api/reports");
   const data = await res.json();
   const rows = (data.files || []).map(f =>
-    `<tr><td><a class="link" target="_blank" href="${{esc(f.url)}}">${{esc(f.name)}}</a></td><td>${{esc(f.ext)}}</td><td>${{(f.size/1024).toFixed(1)}} KB</td><td>${{esc(f.modified)}}</td></tr>`
+    `<tr><td><a class="link" target="_blank" href="${{esc(f.url)}}">${{esc(f.name)}}</a></td><td>${{esc(f.ext)}}</td><td>${{(f.size/1024).toFixed(1)}} KB</td><td>${{esc(f.modified)}}</td><td><button class="btn danger" style="padding:3px 9px;font-size:12px" data-name="${{esc(f.name)}}" onclick="deleteReport(this.dataset.name)">ลบ</button></td></tr>`
   ).join("");
-  document.getElementById("reportsList").innerHTML = `<table><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Modified</th></tr></thead><tbody>${{rows || '<tr><td colspan="4">ยังไม่มีไฟล์ผลลัพธ์</td></tr>'}}</tbody></table>`;
+  document.getElementById("reportsList").innerHTML = `<table><thead><tr><th>File</th><th>Type</th><th>Size</th><th>Modified</th><th>Action</th></tr></thead><tbody>${{rows || '<tr><td colspan="5">ยังไม่มีไฟล์ผลลัพธ์</td></tr>'}}</tbody></table>`;
+}}
+
+async function deleteReport(name) {{
+  const msg = document.getElementById("reportsMsg");
+  const resp = await apiPost("/api/reports/delete", {{ name }});
+  msg.textContent = resp.ok ? "✅ ลบไฟล์ " + name + " แล้ว" : "❌ " + (resp.error || "Delete failed");
+  loadReports();
+  loadInputs();
+}}
+
+async function clearAllReports() {{
+  if (!confirm("ต้องการลบไฟล์ผลลัพธ์ทั้งหมดในโฟลเดอร์ output/ ใช่หรือไม่?")) return;
+  const msg = document.getElementById("reportsMsg");
+  const resp = await apiPost("/api/reports/clear", {{}});
+  msg.textContent = resp.ok ? "✅ ล้างไฟล์ทั้งหมดแล้ว (" + resp.deleted_count + " ไฟล์)" : "❌ " + (resp.error || "Clear failed");
+  loadReports();
+  loadInputs();
 }}
 
 let currentUpdateChannel = {json.dumps(init_channel)};
@@ -978,6 +1332,15 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                 else:
                     self._send_json(200, job)
                 return
+            if path.startswith("/preview/"):
+                pid = path[len("/preview/"):].strip()
+                topo = _get_preview(_TOPO_PREVIEWS, pid)
+                if topo is None:
+                    self._send_json(404, {"ok": False, "error": "Preview not found"})
+                    return
+                html = network_mapper.render_html_map_str(topo).encode("utf-8")
+                self._send_bytes(200, html, "text/html; charset=utf-8")
+                return
             if path.startswith("/files/"):
                 fname = path[len("/files/"):]
                 fpath = safe_output_file(fname)
@@ -1005,8 +1368,21 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                     return
                 threads = body.get("threads", 100)
                 save_csv = bool(body.get("save_csv", True))
-                jid = jobs.start_job("network", lambda: _run_network_scan_task(target, threads, save_csv))
+                network_name = str(body.get("network_name", "")).strip()
+                jid = jobs.start_job("network", lambda: _run_network_scan_task(target, threads, save_csv, network_name))
                 self._send_json(200, {"ok": True, "job_id": jid})
+                return
+
+            if path == "/api/scan/network/save":
+                scan_id = str(body.get("scan_id", "")).strip()
+                if not scan_id:
+                    self._send_json(400, {"ok": False, "error": "scan_id is required"})
+                    return
+                try:
+                    res = _run_save_network_scan_task(scan_id, network_name=str(body.get("network_name", "")).strip())
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(404, {"ok": False, "error": str(exc)})
                 return
 
             if path == "/api/scan/port":
@@ -1033,11 +1409,61 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                 target = str(body.get("target", "")).strip()
                 input_file = str(body.get("input_file", "")).strip()
                 no_public_ip = bool(body.get("no_public_ip", True))
+                network_name = str(body.get("network_name", "")).strip()
+                auto_save = bool(body.get("auto_save", True))
+                online_oui = bool(body.get("online_oui", False))
                 if not target and not input_file:
                     self._send_json(400, {"ok": False, "error": "Target or input file is required"})
                     return
-                jid = jobs.start_job("map", lambda: _run_map_task(target, input_file, no_public_ip))
+                jid = jobs.start_job(
+                    "map",
+                    lambda: _run_map_task(
+                        target,
+                        input_file,
+                        no_public_ip,
+                        network_name=network_name,
+                        auto_save=auto_save,
+                        online_oui=online_oui,
+                    ),
+                )
                 self._send_json(200, {"ok": True, "job_id": jid})
+                return
+
+            if path == "/api/map/save":
+                preview_id = str(body.get("preview_id", "")).strip()
+                if not preview_id:
+                    self._send_json(400, {"ok": False, "error": "preview_id is required"})
+                    return
+                try:
+                    res = _run_save_map_task(preview_id, network_name=str(body.get("network_name", "")).strip())
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/map/resolve-macs":
+                preview_id = str(body.get("preview_id", "")).strip()
+                if not preview_id:
+                    self._send_json(400, {"ok": False, "error": "preview_id is required"})
+                    return
+                try:
+                    res = _run_resolve_map_macs_task(preview_id, online_oui=bool(body.get("online_oui", True)))
+                    self._send_json(200, res)
+                except ValueError as exc:
+                    self._send_json(404, {"ok": False, "error": str(exc)})
+                return
+
+            if path == "/api/reports/delete":
+                fname = str(body.get("name", "")).strip()
+                if not fname:
+                    self._send_json(400, {"ok": False, "error": "File name is required"})
+                    return
+                res = _run_delete_output_file_task(fname)
+                self._send_json(200 if res.get("ok") else 404, res)
+                return
+
+            if path == "/api/reports/clear":
+                self._send_json(200, _run_clear_output_task())
                 return
 
             if path == "/api/update-oui":

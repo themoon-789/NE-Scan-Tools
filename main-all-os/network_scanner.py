@@ -15,6 +15,7 @@ from ne_paths import out_path, find_inputs
 from ne_version import APP_VERSION, format_version_banner
 from mac_ip_db import OUI_DATABASE, classify_ip, get_db_stats, lookup_vendor as _db_lookup_vendor
 import argparse
+import csv
 import subprocess
 import platform
 import socket
@@ -525,13 +526,14 @@ def export_results(results, filename):
     else:
         if not filename.endswith('.csv'):
             filename += '.csv'
-        with open(filename, 'w', encoding='utf-8') as f:
-            f.write("IP Address,MAC Address,Hostname,Vendor,Device Type,OS,Status\n")
+        with open(filename, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["IP Address", "MAC Address", "Hostname", "Vendor", "Device Type", "OS", "Status"])
             for r in results:
                 # ลบ emoji ออกจาก device_type สำหรับ CSV
                 device = re.sub(r'[^\x00-\x7F]+', '', r['device_type']).strip()
                 os_val = r.get('os', 'Unknown')
-                f.write(f"{r['ip']},{r['mac']},{r['hostname']},{r['vendor']},{device},{os_val},{r['status']}\n")
+                writer.writerow([r['ip'], r['mac'], r['hostname'], r['vendor'], device, os_val, r['status']])
 
     print(f"\n{Colors.GREEN}  ✅ ผลลัพธ์ถูกบันทึกไปที่: {filename}{Colors.RESET}")
 

@@ -43,6 +43,9 @@ class TestNeScanGui(unittest.TestCase):
             self.assertIn("tok123", html)
             self.assertIn("NE_Scan", html)
             self.assertIn("betaConfirmBox", html)
+            self.assertIn("mapNetworkName", html)
+            self.assertIn("mapAutoSave", html)
+            self.assertIn("clearAllReports", html)
 
         with mock.patch("ne_scan_gui.ne_version.__version__", "2.7.0-beta.2026123001"), \
              mock.patch("ne_scan_gui.updater.load_update_channel", return_value="beta"):
@@ -118,8 +121,13 @@ class TestNeScanGui(unittest.TestCase):
             try:
                 fake_hosts = [{"ip": "192.168.1.1", "mac": "BC:24:11:01:02:03", "vendor": "Proxmox", "os": "Linux", "device_type": "VM", "hostname": "pve", "status": "Online"}]
                 with mock.patch("ne_scan_gui.network_scanner.run_scan", return_value=fake_hosts):
-                    r = gui._run_network_scan_task("192.168.1.1", threads=4, save_csv=True)
+                    r = gui._run_network_scan_task("192.168.1.1", threads=4, save_csv=False, network_name="BranchA")
                     self.assertEqual(r["count"], 1)
+                    self.assertFalse(r["saved"])
+                    saved_net = gui._run_save_network_scan_task(r["scan_id"], network_name="BranchA")
+                    self.assertTrue(saved_net["file"].startswith("BranchA_"))
+                with self.assertRaises(ValueError):
+                    gui._run_save_network_scan_task("missing-scan")
                 with self.assertRaises(ValueError):
                     gui._run_network_scan_task("not_valid_target")
 
@@ -136,6 +144,47 @@ class TestNeScanGui(unittest.TestCase):
                     self.assertEqual(rv["count"], 1)
                 with self.assertRaises(ValueError):
                     gui._run_vuln_scan_task("")
+
+                sample_topo = {
+                    "type": "topology",
+                    "meta": {"network_name": "Office-LAN"},
+                    "nodes": [
+                        {"id": "wan_internet", "is_virtual": True},
+                        {"id": "host_1", "ip": "192.168.1.10", "mac": "00:50:56:11:22:33", "vendor": "Unknown", "is_virtual": False},
+                    ],
+                    "edges": [],
+                    "summary": {"total_devices": 1},
+                }
+                with mock.patch("ne_scan_gui.network_mapper.scan_targets_for_map", return_value=sample_topo), \
+                     mock.patch("ne_scan_gui.network_mapper.save_outputs") as m_save:
+                    rm_nosave = gui._run_map_task(target="192.168.1.0/30", network_name="Office-LAN", auto_save=False)
+                    self.assertFalse(rm_nosave["saved"])
+                    self.assertTrue(rm_nosave["html_url"].startswith("/preview/"))
+                    m_save.assert_not_called()
+
+                    saved_map = gui._run_save_map_task(rm_nosave["preview_id"], network_name="Office-Saved")
+                    self.assertTrue(saved_map["saved"])
+                    self.assertTrue(saved_map["html_file"].startswith("Office-Saved_"))
+                    m_save.assert_called_once()
+
+                    resolved = gui._run_resolve_map_macs_task(rm_nosave["preview_id"], online_oui=False)
+                    self.assertEqual(resolved["devices"][0]["vendor"], "VMware")
+
+                with self.assertRaises(ValueError):
+                    gui._run_save_map_task("missing-preview")
+                with self.assertRaises(ValueError):
+                    gui._run_resolve_map_macs_task("missing-preview")
+
+                # Cache eviction limit check & report delete / clear tasks
+                for idx in range(gui._MAX_PREVIEWS + 2):
+                    gui._cache_preview(gui._TOPO_PREVIEWS, f"p_{idx}", sample_topo)
+                self.assertLessEqual(len(gui._TOPO_PREVIEWS), gui._MAX_PREVIEWS)
+
+                (tmp / "del_me.html").write_text("x", encoding="utf-8")
+                self.assertTrue(gui._run_delete_output_file_task("del_me.html")["ok"])
+                self.assertFalse(gui._run_delete_output_file_task("del_me.html")["ok"])
+                (tmp / "clear_me.json").write_text("{}", encoding="utf-8")
+                self.assertGreaterEqual(gui._run_clear_output_task()["deleted_count"], 1)
 
                 with mock.patch("ne_scan_gui.network_mapper.scan_targets_for_map", return_value={"nodes": [{}], "edges": []}), \
                      mock.patch("ne_scan_gui.network_mapper.save_outputs"):
@@ -188,8 +237,10 @@ class TestNeScanGui(unittest.TestCase):
                 with mock.patch("ne_scan_gui._run_update_check_task", return_value={"ok": True, "update_available": False}):
                     self.assertTrue(json.loads(urllib.request.urlopen(f"{base}/api/update/check").read())["ok"])
                 self.assertEqual(urllib.request.urlopen(f"{base}/files/hello.html").read(), b"<h1>OK</h1>")
+                gui._cache_preview(gui._TOPO_PREVIEWS, "prev123", {"type": "topology", "nodes": [], "edges": [], "meta": {}, "summary": {}})
+                self.assertIn(b"Network Topology Map", urllib.request.urlopen(f"{base}/preview/prev123").read())
 
-                for missing_url in (f"{base}/api/jobs/none", f"{base}/files/nope.html", f"{base}/unknown"):
+                for missing_url in (f"{base}/api/jobs/none", f"{base}/files/nope.html", f"{base}/preview/nope", f"{base}/unknown"):
                     with self.assertRaises(urllib.error.HTTPError) as cm:
                         urllib.request.urlopen(missing_url)
                     self.assertEqual(cm.exception.code, 404)
@@ -210,16 +261,26 @@ class TestNeScanGui(unittest.TestCase):
                 self.assertEqual(cm.exception.code, 403)
 
                 # Validation 400 checks
-                for bad_path in ("/api/scan/network", "/api/scan/port", "/api/scan/vuln", "/api/map", "/api/update/channel"):
+                for bad_path in (
+                    "/api/scan/network", "/api/scan/network/save",
+                    "/api/scan/port", "/api/scan/vuln",
+                    "/api/map", "/api/map/save", "/api/map/resolve-macs",
+                    "/api/reports/delete", "/api/update/channel",
+                ):
                     with self.assertRaises(urllib.error.HTTPError) as cm:
                         post(bad_path, {})
                     self.assertEqual(cm.exception.code, 400)
 
                 # Mocked POST job triggers
                 with mock.patch("ne_scan_gui._run_network_scan_task", return_value={"count": 0}), \
+                     mock.patch("ne_scan_gui._run_save_network_scan_task", return_value={"ok": True, "file": "net.csv", "url": "/files/net.csv"}), \
                      mock.patch("ne_scan_gui._run_port_scan_task", return_value={"count": 0}), \
                      mock.patch("ne_scan_gui._run_vuln_scan_task", return_value={"count": 0}), \
                      mock.patch("ne_scan_gui._run_map_task", return_value={"node_count": 0}), \
+                     mock.patch("ne_scan_gui._run_save_map_task", return_value={"ok": True, "saved": True, "html_file": "m.html", "html_url": "/files/m.html"}), \
+                     mock.patch("ne_scan_gui._run_resolve_map_macs_task", return_value={"ok": True, "devices": [], "summary": {}}), \
+                     mock.patch("ne_scan_gui._run_delete_output_file_task", return_value={"ok": True, "deleted": "hello.html"}), \
+                     mock.patch("ne_scan_gui._run_clear_output_task", return_value={"ok": True, "deleted_count": 1}), \
                      mock.patch("ne_scan_gui._run_update_oui_task", return_value={"count": 0}), \
                      mock.patch("ne_scan_gui._run_update_apply_task", return_value={"ok": True, "message": "ok"}), \
                      mock.patch("ne_scan_gui._run_set_update_channel_task", return_value={"ok": True, "update_channel": "beta"}), \
@@ -240,6 +301,11 @@ class TestNeScanGui(unittest.TestCase):
 
                     self.assertTrue(post("/api/open-terminal", {"tool": "main"})["ok"])
                     self.assertEqual(post("/api/update/channel", {"channel": "beta"})["update_channel"], "beta")
+                    self.assertTrue(post("/api/scan/network/save", {"scan_id": "s1"})["ok"])
+                    self.assertTrue(post("/api/map/save", {"preview_id": "p1"})["ok"])
+                    self.assertTrue(post("/api/map/resolve-macs", {"preview_id": "p1"})["ok"])
+                    self.assertTrue(post("/api/reports/delete", {"name": "hello.html"})["ok"])
+                    self.assertTrue(post("/api/reports/clear", {})["ok"])
 
                 with self.assertRaises(urllib.error.HTTPError) as cm:
                     post("/api/nope", {})
