@@ -41,6 +41,7 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 from ne_paths import out_path, find_inputs
+import mac_ip_db
 
 try:
     from ne_version import APP_VERSION
@@ -120,10 +121,45 @@ ROLE_META = {
 
 # ─── Fallback / Reuse Helpers from network_scanner ──────────────────
 
-def _lookup_vendor(mac):
+def _lookup_vendor(mac, online=False):
     if ns is not None and hasattr(ns, "lookup_vendor"):
-        return ns.lookup_vendor(mac)
-    return "Unknown"
+        vendor = ns.lookup_vendor(mac)
+        if vendor and vendor != "Unknown":
+            return vendor
+    vendor = mac_ip_db.lookup_vendor(mac)
+    if vendor == "Unknown" and online:
+        vendor = mac_ip_db.lookup_vendor_online(mac)
+    return vendor
+
+
+def sanitize_network_name(name):
+    """แปลงชื่อเครือข่ายให้เป็นชื่อไฟล์ที่ปลอดภัย (คงตัวอักษรไทย/อังกฤษ/ตัวเลข/-/_)"""
+    text = re.sub(r"\s+", "_", str(name or "").strip())
+    text = re.sub(r"[^\w\-.]", "_", text, flags=re.UNICODE)
+    text = re.sub(r"_+", "_", text).strip("._-")
+    return text[:64]
+
+
+def resolve_hosts_mac_vendors(hosts, online_oui=False):
+    """จับคู่ MAC Address ของทุกโฮสต์เข้ากับฐานข้อมูล OUI/Vendor และ Device Type"""
+    for h in hosts:
+        mac = normalize_mac(h.get("mac", "N/A"))
+        h["mac"] = mac
+        mac_info = mac_ip_db.analyze_mac(mac)
+        h["mac_oui"] = mac_info["oui"]
+        h["mac_type"] = mac_info["address_type"]
+        vendor = str(h.get("vendor") or "Unknown").strip() or "Unknown"
+        if vendor == "Unknown" and mac != "N/A":
+            vendor = _lookup_vendor(mac, online=online_oui)
+        h["vendor"] = vendor
+        dtype = str(h.get("device_type") or "").strip()
+        port_nums = [p["port"] for p in _normalize_ports_list(h.get("open_ports"))]
+        if not dtype or dtype == "❓ Unknown Device" or dtype.lower().startswith("device (") or dtype.lower().startswith("📦 device ("):
+            if vendor != "Unknown":
+                h["device_type"] = _detect_device_type(h.get("hostname", "N/A"), vendor, port_nums)
+            elif not dtype:
+                h["device_type"] = "❓ Unknown Device"
+    return hosts
 
 
 def _detect_device_type(hostname, vendor, open_ports=None):
@@ -180,15 +216,9 @@ def _parse_single_target(target_input):
 
 
 def normalize_mac(mac_str):
-    """ปรับรูปแบบ MAC Address เป็น XX:XX:XX:XX:XX:XX ตัวพิมพ์ใหญ่"""
-    if not mac_str:
-        return "N/A"
-    m = re.search(r"([0-9a-fA-F]{1,2}[:-]){5}[0-9a-fA-F]{1,2}", str(mac_str))
-    if not m:
-        return "N/A"
-    parts = re.split(r"[:-]", m.group(0).upper())
-    mac = ":".join(p.zfill(2) for p in parts)
-    if mac in ("00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
+    """ปรับรูปแบบ MAC Address เป็น XX:XX:XX:XX:XX:XX ตัวพิมพ์ใหญ่ (รองรับ Cisco dot / hex ล้วน)"""
+    mac = mac_ip_db.normalize_mac(mac_str)
+    if mac in ("N/A", "00:00:00:00:00:00", "FF:FF:FF:FF:FF:FF"):
         return "N/A"
     return mac
 
@@ -744,8 +774,8 @@ def classify_role(host, gateway_ip=None, local_ip=None):
 
 # ─── Load Existing Scan Files (CSV / JSON) ──────────────────────────
 
-def load_hosts_from_file(filepath):
-    """โหลดข้อมูลโฮสต์จากไฟล์ CSV หรือ JSON ของ NE_Scan (รองรับทุกโมดูล)"""
+def load_hosts_from_file(filepath, online_oui=False):
+    """โหลดข้อมูลโฮสต์จากไฟล์ CSV หรือ JSON ของ NE_Scan และค้นหา MAC Vendor ให้ครบถ้วน"""
     if not os.path.exists(filepath):
         raise FileNotFoundError(f"ไม่พบไฟล์: {filepath}")
 
@@ -763,11 +793,7 @@ def load_hosts_from_file(filepath):
                 mac = normalize_mac(row.get("MAC Address") or row.get("mac") or "N/A")
                 hostname = (row.get("Hostname") or row.get("hostname") or "N/A").strip() or "N/A"
                 vendor = (row.get("Vendor") or row.get("vendor") or "Unknown").strip() or "Unknown"
-                if vendor == "Unknown" and mac != "N/A":
-                    vendor = _lookup_vendor(mac)
                 dtype = (row.get("Device Type") or row.get("device_type") or "").strip()
-                if not dtype or dtype.lower().startswith("device ("):
-                    dtype = _detect_device_type(hostname, vendor)
                 os_val = (row.get("OS") or row.get("os") or "Unknown").strip() or "Unknown"
                 hosts.append({
                     "ip": ip,
@@ -780,13 +806,16 @@ def load_hosts_from_file(filepath):
                     "open_ports": [],
                     "status": (row.get("Status") or row.get("status") or "Online").strip(),
                 })
+        resolve_hosts_mac_vendors(hosts, online_oui=online_oui)
         return hosts, extra_meta, None
 
     with open(filepath, "r", encoding="utf-8") as f:
         data = json.load(f)
 
-    # 1. Existing Topology JSON
+    # 1. Existing Topology JSON (enrich MAC vendors on non-virtual nodes)
     if isinstance(data, dict) and (data.get("type") == "topology" or ("nodes" in data and "edges" in data)):
+        real_nodes = [n for n in data.get("nodes", []) if not n.get("is_virtual")]
+        resolve_hosts_mac_vendors(real_nodes, online_oui=online_oui)
         return None, extra_meta, data
 
     # 2. subnet_scan_*.json ({subnet, scan_time, results: [...]})
@@ -821,12 +850,8 @@ def load_hosts_from_file(filepath):
         mac = normalize_mac(item.get("mac", "N/A"))
         hostname = str(item.get("hostname", "N/A") or "N/A").strip()
         vendor = str(item.get("vendor", "Unknown") or "Unknown").strip()
-        if vendor == "Unknown" and mac != "N/A":
-            vendor = _lookup_vendor(mac)
         open_ports = _normalize_ports_list(item.get("open_ports"))
         dtype = str(item.get("device_type", "") or "").strip()
-        if not dtype or dtype.lower().startswith("device ("):
-            dtype = _detect_device_type(hostname, vendor, [p["port"] for p in open_ports])
         hosts.append({
             "ip": ip,
             "mac": mac,
@@ -839,6 +864,7 @@ def load_hosts_from_file(filepath):
             "status": item.get("status", "Online"),
         })
 
+    resolve_hosts_mac_vendors(hosts, online_oui=online_oui)
     return hosts, extra_meta, None
 
 
@@ -985,6 +1011,9 @@ def build_topology_data(hosts, meta=None, upstream_hops=None):
     by_os = collections.Counter()
     risky_host_count = 0
     total_open_ports = 0
+    mac_total_count = 0
+    mac_resolved_count = 0
+    mac_unknown_count = 0
 
     for ip in sorted_ips:
         h = host_by_ip[ip]
@@ -993,29 +1022,45 @@ def build_topology_data(hosts, meta=None, upstream_hops=None):
         is_local = bool(local_ip and ip == local_ip)
         is_gw = bool(gateway_ip and ip == gateway_ip)
 
-        role, role_label, icon = classify_role(h, gateway_ip=gateway_ip, local_ip=local_ip)
+        mac = normalize_mac(h.get("mac", "N/A"))
+        mac_info = mac_ip_db.analyze_mac(mac)
+        vendor = str(h.get("vendor") or "Unknown").strip() or "Unknown"
+        if vendor == "Unknown" and mac != "N/A":
+            vendor = _lookup_vendor(mac)
+
+        enriched = dict(h)
+        enriched["mac"] = mac
+        enriched["vendor"] = vendor
+        role, role_label, icon = classify_role(enriched, gateway_ip=gateway_ip, local_ip=local_ip)
         if is_gw:
             role = "gateway"
             role_label = ROLE_META["gateway"]["label"]
             icon = ROLE_META["gateway"]["icon"]
 
-        mac = normalize_mac(h.get("mac", "N/A"))
-        vendor = str(h.get("vendor") or "Unknown")
-        if vendor == "Unknown" and mac != "N/A":
-            vendor = _lookup_vendor(mac)
-
         os_name = str(h.get("os") or "Unknown")
         subnet = get_subnet_24(ip)
         node_id = f"host_{ip.replace('.', '_')}"
+        dtype_val = str(h.get("device_type") or "").strip()
+        if not dtype_val or dtype_val == "❓ Unknown Device":
+            dtype_val = _detect_device_type(h.get("hostname", "N/A"), vendor, [p["port"] for p in open_ports]) if vendor != "Unknown" else f"{icon} {role_label}"
+
+        if mac != "N/A":
+            mac_total_count += 1
+            if vendor != "Unknown":
+                mac_resolved_count += 1
+            else:
+                mac_unknown_count += 1
 
         node = {
             "id": node_id,
             "ip": ip,
             "mac": mac,
+            "mac_oui": h.get("mac_oui") or mac_info["oui"],
+            "mac_type": h.get("mac_type") or mac_info["address_type"],
             "hostname": str(h.get("hostname") or "N/A"),
             "vendor": vendor,
             "os": os_name,
-            "device_type": str(h.get("device_type") or f"{icon} {role_label}"),
+            "device_type": dtype_val,
             "role": role,
             "role_label": role_label,
             "icon": icon,
@@ -1041,6 +1086,7 @@ def build_topology_data(hosts, meta=None, upstream_hops=None):
             edges.append({"source": gw_node_id, "target": node_id, "kind": "lan"})
 
     meta_out = {
+        "network_name": str(meta.get("network_name") or "").strip(),
         "scan_time": meta.get("scan_time") or datetime.now().isoformat(),
         "targets": meta.get("targets") or subnets,
         "subnets": subnets,
@@ -1064,6 +1110,9 @@ def build_topology_data(hosts, meta=None, upstream_hops=None):
         "by_os": dict(by_os),
         "risky_host_count": risky_host_count,
         "total_open_ports": total_open_ports,
+        "mac_total_count": mac_total_count,
+        "mac_resolved_count": mac_resolved_count,
+        "mac_unknown_count": mac_unknown_count,
     }
 
     return {
@@ -1079,7 +1128,15 @@ def build_topology_data(hosts, meta=None, upstream_hops=None):
 
 # ─── Scan Orchestrator ──────────────────────────────────────────────
 
-def scan_targets_for_map(target_specs, scan_ports=True, max_threads=100, trace=False, detect_public_ip=True):
+def scan_targets_for_map(
+    target_specs,
+    scan_ports=True,
+    max_threads=100,
+    trace=False,
+    detect_public_ip=True,
+    network_name="",
+    online_oui=False,
+):
     """สแกนเป้าหมาย 1 หรือหลาย Subnet แล้วคืนข้อมูล Topology พร้อมใช้งาน"""
     net_info = get_local_network_info(detect_public_ip=detect_public_ip)
 
@@ -1147,10 +1204,7 @@ def scan_targets_for_map(target_specs, scan_ports=True, max_threads=100, trace=F
                 host["mac"] = net_info["local_mac"]
             elif ip in arp_table:
                 host["mac"] = arp_table[ip]
-        if host["mac"] != "N/A" and host["vendor"] == "Unknown":
-            host["vendor"] = _lookup_vendor(host["mac"])
-            port_nums = [p["port"] for p in host.get("open_ports", [])]
-            host["device_type"] = _detect_device_type(host["hostname"], host["vendor"], port_nums)
+    resolve_hosts_mac_vendors(discovered, online_oui=online_oui)
 
     upstream_hops = []
     if trace:
@@ -1165,6 +1219,7 @@ def scan_targets_for_map(target_specs, scan_ports=True, max_threads=100, trace=F
     print(f"\n  {Colors.GREEN}✅ สแกนเสร็จสิ้นใน {elapsed:.1f}s — พบ {len(discovered)}/{total} อุปกรณ์ออนไลน์{Colors.RESET}")
 
     meta = {
+        "network_name": str(network_name or "").strip(),
         "scan_time": datetime.now().isoformat(),
         "targets": raw_parts,
         "local_ip": net_info["local_ip"],
@@ -1704,7 +1759,7 @@ HTML_MAP_TEMPLATE = r"""<!DOCTYPE html>
   <div class="topbar">
     <div class="brand">
       <div>
-        <h1>🗺️ NE Scan — Network Topology Map</h1>
+        <h1 id="mapHeading">🗺️ NE Scan — Network Topology Map</h1>
         <div class="meta" id="metaLine"></div>
       </div>
     </div>
@@ -1841,9 +1896,15 @@ function shortText(str, maxLen) {
 function initHeader() {
   const meta = TOPO.meta || {};
   const sum = TOPO.summary || {};
+  const heading = document.getElementById("mapHeading");
+  if (heading && meta.network_name) {
+    heading.textContent = "🗺️ NE Scan — " + meta.network_name;
+    document.title = "NE Scan — " + meta.network_name;
+  }
   const metaLine = document.getElementById("metaLine");
   metaLine.innerHTML = "";
   const items = [];
+  if (meta.network_name) items.push(["Network", meta.network_name]);
   if (meta.public_ip && meta.public_ip !== "N/A") items.push(["Public IP", meta.public_ip]);
   items.push(
     ["Gateway", meta.gateway_ip || "-"],
@@ -1979,8 +2040,8 @@ function computeTreeLayout() {
       });
   });
 
-  const cardW = 166, cardH = 58, gapX = 16, gapY = 14, groupPad = 24;
-  const topChainHeight = topChain.length * 105;
+  const cardW = 178, cardH = 68, gapX = 16, gapY = 16, groupPad = 24;
+  const topChainHeight = topChain.length * 108;
   const hubY = topY + topChainHeight + 20;
 
   let curX = 60;
@@ -1989,7 +2050,7 @@ function computeTreeLayout() {
   groups.forEach(g => {
     const collapsed = collapsedHubs.has(g.hubId);
     const cols = collapsed ? 1 : Math.min(4, Math.max(1, Math.ceil(Math.sqrt(g.items.length))));
-    const gWidth = Math.max(190, cols * cardW + (cols - 1) * gapX);
+    const gWidth = Math.max(196, cols * cardW + (cols - 1) * gapX);
     const hubX = curX + gWidth / 2;
 
     const hubNode = {
@@ -2040,9 +2101,9 @@ function computeTreeLayout() {
     : 420;
 
   topChain.forEach((n, idx) => {
-    const ny = topY + idx * 105;
-    const w = n.is_gateway ? 210 : 180;
-    const h = n.is_gateway ? 62 : 50;
+    const ny = topY + idx * 108;
+    const w = n.is_gateway ? 215 : 185;
+    const h = n.is_gateway ? 68 : 52;
     viewNodes.push(n);
     nodePos[n.id] = { x: centerX, y: ny, w, h };
     if (idx > 0) {
@@ -2066,7 +2127,7 @@ function computeRadialLayout() {
   const cx = 600, cy = 480;
   if (gw) {
     viewNodes.push(gw);
-    nodePos[gw.id] = { x: cx, y: cy, w: 200, h: 60 };
+    nodePos[gw.id] = { x: cx, y: cy, w: 215, h: 68 };
   }
 
   const chain = [...upstream].reverse();
@@ -2075,7 +2136,7 @@ function computeRadialLayout() {
   chain.forEach((n, i) => {
     const ny = cy - 160 - i * 95;
     viewNodes.push(n);
-    nodePos[n.id] = { x: cx, y: ny, w: 170, h: 48 };
+    nodePos[n.id] = { x: cx, y: ny, w: 175, h: 50 };
     if (prevId) viewEdges.push({ source: n.id, target: prevId, kind: "wan" });
     prevId = n.id;
   });
@@ -2090,7 +2151,7 @@ function computeRadialLayout() {
 
   const placeRing = (items, minRadius, startAngle) => {
     if (!items.length) return minRadius;
-    const minChord = 190;
+    const minChord = 200;
     const radius = Math.max(minRadius, (items.length * minChord) / (2 * Math.PI));
     const step = (2 * Math.PI) / items.length;
     items.forEach((d, i) => {
@@ -2098,23 +2159,23 @@ function computeRadialLayout() {
       const x = cx + Math.cos(ang) * radius;
       const y = cy + Math.sin(ang) * radius;
       viewNodes.push(d);
-      nodePos[d.id] = { x, y, w: 162, h: 56 };
+      nodePos[d.id] = { x, y, w: 176, h: 66 };
       if (gw) viewEdges.push({ source: gw.id, target: d.id, kind: "lan" });
     });
     return radius;
   };
 
-  let nextR = 230;
+  let nextR = 235;
   if (inner.length) {
     const r1 = placeRing(inner, nextR, 0.25);
-    nextR = r1 + 190;
+    nextR = r1 + 195;
   }
 
   const maxPerRing = 26;
   for (let i = 0; i < outer.length; i += maxPerRing) {
     const slice = outer.slice(i, i + maxPerRing);
     const r = placeRing(slice, nextR, 0.12 + (i / maxPerRing) * 0.15);
-    nextR = r + 185;
+    nextR = r + 190;
   }
 }
 
@@ -2130,7 +2191,7 @@ function computeClusterLayout() {
   const gw = all.find(n => n.is_gateway);
   const devices = all.filter(n => !n.is_virtual && !n.is_gateway);
 
-  const cardW = 166, cardH = 58, gapX = 14, gapY = 14;
+  const cardW = 178, cardH = 68, gapX = 14, gapY = 16;
   const maxCols = 6;
   const baseX = 60;
   let curY = 180;
@@ -2283,8 +2344,9 @@ function renderSVG() {
     iconEl.textContent = n.icon || "📦";
     g.appendChild(iconEl);
 
+    const showMacLine = (!n.is_virtual && !n.is_hub) || n.is_gateway;
     const titleEl = svgEl("text", {
-      x: -p.w / 2 + 34, y: -5,
+      x: -p.w / 2 + 34, y: showMacLine ? -12 : -5,
       fill: n.is_gateway ? "#79c0ff" : "#e6edf3",
       "font-size": n.is_gateway ? 12.5 : 11.5,
       "font-weight": 700,
@@ -2293,13 +2355,25 @@ function renderSVG() {
     titleEl.textContent = shortText(n.ip, 19);
     g.appendChild(titleEl);
 
+    if (showMacLine) {
+      const hasMac = n.mac && n.mac !== "N/A" && n.mac !== "-";
+      const macEl = svgEl("text", {
+        x: -p.w / 2 + 34, y: 4,
+        fill: hasMac ? "#d29922" : "#6e7681",
+        "font-size": 9.8,
+        "font-family": "var(--font-mono)"
+      });
+      macEl.textContent = hasMac ? n.mac : "MAC: N/A";
+      g.appendChild(macEl);
+    }
+
     let subText = n.vendor && n.vendor !== "Unknown" ? n.vendor : (n.hostname && n.hostname !== "N/A" ? n.hostname : n.role_label || "");
-    if (!n.is_virtual && n.rtt_ms != null) subText = shortText(subText, 13) + " · " + n.rtt_ms + "ms";
+    if (!n.is_virtual && n.rtt_ms != null) subText = shortText(subText, 14) + " · " + n.rtt_ms + "ms";
     const subEl = svgEl("text", {
-      x: -p.w / 2 + 34, y: 12,
+      x: -p.w / 2 + 34, y: showMacLine ? 20 : 12,
       fill: "#8b949e", "font-size": 10
     });
-    subEl.textContent = shortText(subText, 21);
+    subEl.textContent = shortText(subText, 23);
     g.appendChild(subEl);
 
     if (n.risky_ports && n.risky_ports.length > 0) {
@@ -2483,6 +2557,7 @@ function renderInspector(n) {
     ["IP Address", n.ip, "ip"],
     ["MAC Address", n.mac || "N/A", "mac"],
     ["Vendor", n.vendor || "Unknown", ""],
+    ["MAC OUI / Type", (n.mac_oui && n.mac_oui !== "N/A" ? n.mac_oui + " · " : "") + (n.mac_type || "-"), ""],
     ["Device Type", n.device_type || "-", ""],
     ["Hostname", n.hostname || "N/A", ""],
     ["OS", n.os || "Unknown", ""],
@@ -2723,12 +2798,18 @@ function buildStandaloneSVG() {
   return { svgStr: ser, width: w, height: h };
 }
 
+function _exportBaseName() {
+  const raw = (TOPO.meta && TOPO.meta.network_name) ? String(TOPO.meta.network_name).trim() : "";
+  const safe = raw.replace(/\s+/g, "_").replace(/[^A-Za-z0-9._\-\u0E00-\u0E7F]/g, "_").replace(/^_+|_+$/g, "");
+  return safe || "network_topology";
+}
+
 function downloadSVG() {
   const { svgStr } = buildStandaloneSVG();
   const blob = new Blob([svgStr], { type: "image/svg+xml;charset=utf-8" });
   const a = document.createElement("a");
   a.href = URL.createObjectURL(blob);
-  a.download = "network_topology.svg";
+  a.download = _exportBaseName() + ".svg";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1500);
   showToast("⬇ ดาวน์โหลด SVG แล้ว");
@@ -2752,7 +2833,7 @@ function downloadPNG() {
     URL.revokeObjectURL(url);
     const a = document.createElement("a");
     a.href = canvas.toDataURL("image/png");
-    a.download = "network_topology.png";
+    a.download = _exportBaseName() + ".png";
     a.click();
     showToast("⬇ ดาวน์โหลด PNG แล้ว");
   };
@@ -2809,15 +2890,19 @@ rebuildAndRender(true);
 """
 
 
-def generate_html_map(topo, output_file):
-    """สร้างไฟล์ Interactive HTML5/SVG Network Topology Map (Offline 100%)"""
+def render_html_map_str(topo):
+    """สร้าง HTML string ของแผนผัง Interactive HTML5/SVG Network Topology Map"""
     mermaid_str = generate_mermaid(topo)
     safe_topo_json = json.dumps(topo, ensure_ascii=False).replace("</", "<\\/")
     safe_mmd_json = json.dumps(mermaid_str, ensure_ascii=False).replace("</", "<\\/")
 
     html_out = HTML_MAP_TEMPLATE.replace("__TOPO_JSON__", safe_topo_json)
-    html_out = html_out.replace("__MERMAID_JSON__", safe_mmd_json)
+    return html_out.replace("__MERMAID_JSON__", safe_mmd_json)
 
+
+def generate_html_map(topo, output_file):
+    """สร้างไฟล์ Interactive HTML5/SVG Network Topology Map (Offline 100%)"""
+    html_out = render_html_map_str(topo)
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(html_out)
     return output_file
@@ -2845,12 +2930,14 @@ def _save_and_present(topo, html_path=None, json_path=None, mermaid_path=None, o
     print_ascii_topology(topo)
 
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    html_file = out_path(html_path or f"network_map_{ts}.html")
+    safe_net = sanitize_network_name((topo.get("meta") or {}).get("network_name"))
+    prefix = f"{safe_net}_" if safe_net else "network_map_"
+    html_file = out_path(html_path or f"{prefix}{ts}.html")
     generate_html_map(topo, html_file)
     print(f"  {Colors.GREEN}✅ สร้างแผนผัง Interactive HTML : {Colors.BOLD}{html_file}{Colors.RESET}")
 
     if json_path is not False:
-        j_file = out_path(json_path or f"network_map_{ts}.json")
+        j_file = out_path(json_path or f"{prefix}{ts}.json")
         export_topology_json(topo, j_file)
         print(f"  {Colors.GREEN}✅ บันทึกข้อมูล Topology JSON : {Colors.BOLD}{j_file}{Colors.RESET}")
 
@@ -3006,6 +3093,8 @@ Examples:
     parser.add_argument("-t", "--target", help="Target IP / CIDR / Range (รองรับหลาย Subnet คั่นด้วย ,)")
     parser.add_argument("-i", "--input", help="สร้างแผนผังจากไฟล์ผลสแกนเดิม (.csv หรือ .json)")
     parser.add_argument("-o", "--output", help="ไฟล์ Output HTML (default: network_map_<timestamp>.html)")
+    parser.add_argument("--name", default="", help="ตั้งชื่อเครือข่ายที่สแกน (ใช้ในหัวแผนผังและชื่อไฟล์)")
+    parser.add_argument("--online-oui", action="store_true", help="ค้นหา Vendor ออนไลน์สำหรับ MAC ที่ไม่พบในฐานข้อมูลเครื่อง")
     parser.add_argument("--json", dest="json_out", help="ไฟล์ Output Topology JSON")
     parser.add_argument("--mermaid", help="Export แผนผังเป็นไฟล์ Mermaid (.mmd)")
     parser.add_argument("--no-ports", action="store_true", help="ข้ามการสแกนพอร์ต (สแกนเร็วขึ้น)")
@@ -3020,9 +3109,13 @@ Examples:
 
     if args.input:
         try:
-            hosts, extra_meta, existing_topo = load_hosts_from_file(args.input)
+            hosts, extra_meta, existing_topo = load_hosts_from_file(args.input, online_oui=args.online_oui)
+            if args.name:
+                extra_meta["network_name"] = args.name
             if existing_topo is not None:
                 topo = existing_topo
+                if args.name:
+                    topo.setdefault("meta", {})["network_name"] = args.name
             else:
                 if not hosts:
                     print(f"  {Colors.YELLOW}⚠️  ไม่พบข้อมูลอุปกรณ์ในไฟล์ {args.input}{Colors.RESET}")
@@ -3047,6 +3140,8 @@ Examples:
             max_threads=max(1, min(args.threads, 500)),
             trace=args.trace,
             detect_public_ip=not args.no_public_ip,
+            network_name=args.name,
+            online_oui=args.online_oui,
         )
         if topo:
             _save_and_present(

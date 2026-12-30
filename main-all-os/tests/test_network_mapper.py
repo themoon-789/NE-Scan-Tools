@@ -25,11 +25,15 @@ class TestNetworkMapper(unittest.TestCase):
             self.assertEqual(nm._get_mac_single("192.168.1.50"), "AA:BB:CC:11:22:33")
         self.assertEqual(nm._parse_single_target("192.168.1.0/30"), ["192.168.1.1", "192.168.1.2"])
 
-        # Fallback path when ns is None
+        # Fallback path when ns is None (uses mac_ip_db directly)
         with mock.patch.object(nm, "ns", None), \
              mock.patch("network_mapper.socket.socket", return_value=FakeSocket(sockname=("10.0.0.5", 1))), \
              mock.patch("network_mapper.socket.gethostbyaddr", return_value=("srv", [], [])):
-            self.assertEqual(nm._lookup_vendor("AA:BB:CC:11:22:33"), "Unknown")
+            self.assertEqual(nm._lookup_vendor("FF:EE:DD:CC:BB:AA"), "Unknown")
+            self.assertEqual(nm._lookup_vendor("AA:BB:CC:11:22:33"), "Private/Randomized MAC")
+            self.assertEqual(nm._lookup_vendor("00:50:56:11:22:33"), "VMware")
+            with mock.patch("network_mapper.mac_ip_db.lookup_vendor_online", return_value="OnlineVendor"):
+                self.assertEqual(nm._lookup_vendor("FF:EE:DD:CC:BB:AA", online=True), "OnlineVendor")
             self.assertIn("Device", nm._detect_device_type("h", "Dell"))
             self.assertEqual(nm._detect_windows_version("10.0.0.5"), "Windows")
             self.assertEqual(nm._get_local_ip(), "10.0.0.5")
@@ -37,6 +41,8 @@ class TestNetworkMapper(unittest.TestCase):
             self.assertEqual(nm._get_mac_single("10.0.0.5"), "N/A")
             self.assertEqual(nm._parse_single_target("10.0.0.0/30"), ["10.0.0.1", "10.0.0.2"])
 
+        self.assertEqual(nm.sanitize_network_name("Office LAN / Floor 2"), "Office_LAN_Floor_2")
+        self.assertEqual(nm.normalize_mac("0050.56ab.cdef"), "00:50:56:AB:CD:EF")
         self.assertEqual(nm.normalize_mac("a-b-c-d-e-f"), "0A:0B:0C:0D:0E:0F")
         self.assertEqual(nm.normalize_mac("00:00:00:00:00:00"), "N/A")
         self.assertEqual(nm.ip_sort_key("192.168.1.10"), (192, 168, 1, 10))
@@ -179,9 +185,14 @@ class TestNetworkMapper(unittest.TestCase):
             {"ip": "192.168.1.10", "mac": "00:50:56:11:22:33", "hostname": "srv", "vendor": "VMware", "device_type": "🖥️ Server", "os": "Linux/Unix", "open_ports": [{"port": 3306, "service": "MySQL", "risky": True}], "rtt_ms": 1.2},
             {"ip": "192.168.2.20", "mac": "AA:BB:CC:11:22:33", "hostname": "cam", "vendor": "Hikvision", "os": "Embedded Linux", "open_ports": [{"port": 554, "service": "RTSP", "risky": True}]},
         ]
-        meta = {"local_ip": "192.168.1.10", "gateway_ip": "192.168.1.1", "public_ip": "1.2.3.4", "public_isp": "TestISP", "public_location": "BKK"}
+        meta = {"network_name": "Office-LAN", "local_ip": "192.168.1.10", "gateway_ip": "192.168.1.1", "public_ip": "1.2.3.4", "public_isp": "TestISP", "public_location": "BKK"}
         topo = nm.build_topology_data(hosts, meta=meta, upstream_hops=[{"hop": 1, "ip": "10.0.0.1", "rtt_ms": 5.0}])
         self.assertEqual(topo["type"], "topology")
+        self.assertEqual(topo["meta"]["network_name"], "Office-LAN")
+        self.assertEqual(topo["summary"]["mac_resolved_count"], 3)
+        html_str = nm.render_html_map_str(topo)
+        self.assertIn("Office-LAN", html_str)
+        self.assertIn("00:50:56:11:22:33", html_str)
 
         with temp_cwd() as tmp, \
              mock.patch("network_mapper.webbrowser.open") as m_wb, \
@@ -216,10 +227,11 @@ class TestNetworkMapper(unittest.TestCase):
         with temp_cwd() as tmp, suppress_output():
             in_j = tmp / "in.json"
             in_j.write_text(json.dumps(hosts), encoding="utf-8")
-            with mock.patch.object(sys, "argv", ["network_mapper.py", "-i", str(in_j), "-o", str(tmp / "o.html"), "--json", str(tmp / "o.json"), "--mermaid", str(tmp / "o.mmd"), "--no-open"]), \
+            with mock.patch.object(sys, "argv", ["network_mapper.py", "-i", str(in_j), "--name", "CCTV-Floor2", "-o", str(tmp / "o.html"), "--json", str(tmp / "o.json"), "--mermaid", str(tmp / "o.mmd"), "--no-open"]), \
                  mock.patch("network_mapper.print_banner"):
                 nm.main()
             self.assertTrue((tmp / "o.html").exists())
+            self.assertIn("CCTV-Floor2", (tmp / "o.json").read_text(encoding="utf-8"))
 
         with temp_cwd() as tmp, \
              mock.patch.object(sys, "argv", ["network_mapper.py", "-t", "192.168.1.10", "-o", str(tmp / "t.html"), "--json", str(tmp / "t.json"), "--no-open", "--no-public-ip"]), \

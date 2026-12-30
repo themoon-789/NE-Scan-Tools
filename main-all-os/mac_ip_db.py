@@ -19,6 +19,7 @@ import ipaddress
 import json
 import os
 import re
+import urllib.parse
 import urllib.request
 from datetime import datetime
 
@@ -28,6 +29,7 @@ from ne_version import APP_NAME, __version__ as APP_VERSION
 # ─── App & Database Metadata ────────────────────────────────────────
 DB_UPDATED = "2026-12"
 IEEE_OUI_CSV_URL = "https://standards-oui.ieee.org/oui/oui.csv"
+ONLINE_OUI_API_URL = "https://api.macvendors.com/{mac}"
 OUI_CACHE_PATH = os.path.join(DATA_DIR, "oui_cache.json")
 
 _OUI_CACHE_MEM = {}
@@ -893,6 +895,51 @@ def lookup_vendor(mac_address, db=None, include_laa=True):
         return "Private/Randomized MAC"
 
     return "Unknown"
+
+
+def lookup_vendor_online(mac_address, timeout=2.0, save_cache=True):
+    """ค้นหาผู้ผลิตจาก Online OUI API เมื่อไม่พบในฐานข้อมูลเครื่อง และเก็บลง cache"""
+    global _OUI_CACHE_MEM, _OUI_CACHE_META
+    norm = normalize_mac(mac_address)
+    if norm == "N/A":
+        return "Unknown"
+
+    local_hit = lookup_vendor(norm)
+    if local_hit != "Unknown":
+        return local_hit
+    if is_multicast_mac(norm):
+        return "Unknown"
+
+    prefix = norm[:8]
+    url = ONLINE_OUI_API_URL.format(mac=urllib.parse.quote(norm))
+    req = urllib.request.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            text = resp.read().decode("utf-8", errors="replace").strip()
+    except Exception:
+        return "Unknown"
+
+    if (
+        not text
+        or len(text) > 120
+        or text.startswith(("{", "<"))
+        or "not found" in text.lower()
+    ):
+        return "Unknown"
+
+    _OUI_CACHE_MEM = dict(load_oui_cache())
+    _OUI_CACHE_MEM[prefix] = text
+    if save_cache:
+        try:
+            parent = os.path.dirname(OUI_CACHE_PATH)
+            if parent:
+                os.makedirs(parent, exist_ok=True)
+            with open(OUI_CACHE_PATH, "w", encoding="utf-8") as fh:
+                json.dump(_OUI_CACHE_MEM, fh, ensure_ascii=False, indent=2)
+            _OUI_CACHE_META = (OUI_CACHE_PATH, os.path.getmtime(OUI_CACHE_PATH))
+        except Exception:
+            pass
+    return text
 
 
 def analyze_mac(mac_str, db=None):

@@ -108,6 +108,22 @@ class TestMacIpDb(unittest.TestCase):
                 self.assertEqual(stats["cached_oui_count"], 2)
                 self.assertEqual(stats["app_version"], db.APP_VERSION)
 
+            # lookup_vendor_online: invalid, multicast, local hit, online hit, and failure
+            self.assertEqual(db.lookup_vendor_online("bad"), "Unknown")
+            self.assertEqual(db.lookup_vendor_online("01:00:5E:00:00:01"), "Unknown")
+            self.assertEqual(db.lookup_vendor_online("00:50:56:11:22:33"), "VMware")
+
+            temp_cache = str(tmp / "online_oui.json")
+            with mock.patch.object(db, "OUI_CACHE_PATH", temp_cache):
+                db._OUI_CACHE_META = (None, None)
+                with mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b"Acme Network Corp")):
+                    self.assertEqual(db.lookup_vendor_online("00:DE:AD:01:02:03"), "Acme Network Corp")
+                    self.assertEqual(db.lookup_vendor("00:DE:AD:99:88:77"), "Acme Network Corp")
+                with mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b"Not Found")):
+                    self.assertEqual(db.lookup_vendor_online("00:CA:FE:01:02:03"), "Unknown")
+                with mock.patch("mac_ip_db.urllib.request.urlopen", side_effect=OSError("offline")):
+                    self.assertEqual(db.lookup_vendor_online("00:CA:FE:01:02:03"), "Unknown")
+
     def test_classify_ip_and_calculate_subnet(self):
         self.assertFalse(db.classify_ip("not-an-ip")["valid"])
 
