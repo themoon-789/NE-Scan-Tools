@@ -46,7 +46,7 @@ import mac_ip_db
 try:
     from ne_version import APP_VERSION
 except Exception:
-    APP_VERSION = "2.7.0-beta.2026123001"
+    APP_VERSION = "2.7.0-beta.2026123002"
 
 try:
     import network_scanner as ns

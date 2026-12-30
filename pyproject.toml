@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ne-scan-tools"
-version = "2.7.0b2026123001"
+version = "2.7.0b2026123002"
 description = "All-OS Pure-Python Network Security & Topology Toolkit (macOS / Windows / Linux)"
 readme = "README.md"
 license = { text = "MIT" }

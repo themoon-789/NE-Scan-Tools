@@ -1,4 +1,4 @@
-# 🪟 NE_Scan สำหรับ Windows 10 / 11 (v2.7.0-beta.2026123001)
+# 🪟 NE_Scan สำหรับ Windows 10 / 11 (v2.7.0-beta.2026123002)
 
 โฟลเดอร์นี้รวมตัวเปิดและติดตั้ง shortcut สำหรับ Windows โดยแชร์โค้ดหลักจาก **`..\main-all-os\`** (สคริปต์สร้าง `.exe` อยู่ที่ `..\packaging\windows\build_win_exe.py`)
 

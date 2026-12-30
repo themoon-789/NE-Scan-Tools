@@ -10,7 +10,7 @@ if %errorlevel%==0 (
 )
 
 echo ==============================================
-echo   NE_Scan v2.7.0-beta.2026123001 [BETA] — All-OS Edition (Windows)
+echo   NE_Scan v2.7.0-beta.2026123002 [BETA] — All-OS Edition (Windows)
 echo ==============================================
 echo   [1] Desktop Web UI (แนะนำ)
 echo   [2] Terminal Interactive CLI
