@@ -11,7 +11,7 @@ flowchart LR
     DEV["ผู้พัฒนา (Local)"] -->|"1. bump_version.py + Test 100%"| PR["PR → main (CI 3 OS)"]
     PR -->|"2. tag vX.Y.Z หรือ -beta.YYYYMMDDNN"| GH["GitHub: themoon-789/NE-Scan-Tools"]
     GH -->|"3. Release Workflow"| REL["GitHub Releases (.dmg, .exe, .whl, SBOM, SHA256SUMS)"]
-    REL -->|"Channel: stable / beta"| UPD["updater.py / Desktop Web UI / เมนู U"]
+    REL -->|"Channel: stable / beta"| UPD["updater.py / Native Desktop App / เมนู U"]
     UPD -->|"git fetch + pull --ff-only"| CLI["เครื่องผู้ใช้ (main-all-os)"]
     CLI -->|"macOS auto-rebuild"| MAC["mac-os/NE_Scan.app"]
 ```
@@ -60,11 +60,24 @@ NE_Scan รองรับ 2 ช่องอัปเดต (ค่าเริ�
 
 ## 👤 ส่วนที่ 1: วิธีอัปเดตแอป (ฝั่งผู้ใช้งาน)
 
-### วิธีที่ 1: ผ่าน Desktop Web UI (แนะนำ)
+### วิธีที่ 1: ผ่าน Standalone Native Desktop App (แนะนำ)
 1. เปิดโปรแกรม **NE_Scan** (`NE_Scan.app`, `NE_Scan_v<ver>.exe`, `windows\launch_gui_windows.vbs`, หรือ `python3 main-all-os/app_launcher.py`)
 2. ที่หน้า **Dashboard** → การ์ด **App Update (Git / GitHub)**
 3. เลือกช่อง **Stable (แนะนำ)** หรือ **Beta (Pre-release)** *(การเปลี่ยนเป็น Beta จะขึ้นกล่องยืนยันก่อน)*
 4. กด **ตรวจสอบอัปเดต (Check)** หรือ **อัปเดตทันที (Git Pull + Rebuild App)**
+
+### ทดสอบการเชื่อมต่อ Update & Database Servers (`ne_sources.py`)
+
+```bash
+python3 main-all-os/ne_sources.py --check
+python3 main-all-os/ne_sources.py --check --category app_update
+```
+
+> **Database Sources & Reference Registry (`2026-12`)**:
+> - `mac_ip_db.py`: `https://standards-oui.ieee.org/oui/oui.csv`, `https://api.macvendors.com/{mac}`, IANA IPv4/IPv6 Special Registries (`iana-ipv4-special-registry-1.csv`, `iana-ipv6-special-registry-1.csv`)
+> - `port_scanner.py`: `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv`
+> - `vuln_scanner.py`: `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, `https://nvd.nist.gov/vuln/detail/`
+> - `updater.py` & `network_mapper.py`: GitHub Releases/Commits API (`api.github.com`, `github.com`), `https://ipinfo.io/json`, `https://api.ipify.org`
 
 ### วิธีที่ 2: ผ่านคำสั่ง CLI หรือเมนู `[U]`
 ```bash

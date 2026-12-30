@@ -13,6 +13,7 @@ from typing import Any, Sequence
 
 from ne_toolkit.snmp import SnmpCodecError, format_oid, is_oid_prefix, parse_oid
 
+MIB_DB_UPDATED = "2026-12"
 
 VALID_MIB_ACCESS: tuple[str, ...] = (
     "read-only",
@@ -1029,3 +1030,15 @@ def resolve_name_to_oid(name: str, module: str | None = None) -> str | None:
 def search_mibs(query: str = "", *, mib_name: str = "") -> list[MibNode]:
     """ค้นหารายการ MIB จากคำค้นในฐานข้อมูลเริ่มต้น"""
     return get_default_mib_database().search(query, mib_name=mib_name)
+
+
+def get_mib_stats() -> dict[str, Any]:
+    """คืนสถิติฐานข้อมูล MIB แบบออฟไลน์และวันที่อัปเดตล่าสุด"""
+    db = get_default_mib_database()
+    mods = db.list_modules()
+    return {
+        "mib_db_updated": MIB_DB_UPDATED,
+        "module_count": len(mods),
+        "node_count": len(db._nodes),
+        "enterprises": sorted({m.enterprise for m in mods}),
+    }

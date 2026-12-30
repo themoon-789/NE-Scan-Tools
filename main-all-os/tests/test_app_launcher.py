@@ -53,6 +53,25 @@ class TestAppLauncher(unittest.TestCase):
                 with self.assertRaises(FileNotFoundError):
                     app_launcher._run_bundled_module("missing.py")
 
+                # macOS PyInstaller .app layout: Contents/Frameworks/<mod> symlinks to ../Resources/<mod>
+                contents = tmp / "NE_Scan.app" / "Contents"
+                fw_dir = contents / "Frameworks"
+                res_dir = contents / "Resources" / "ne_desktop"
+                fw_dir.mkdir(parents=True)
+                res_dir.mkdir(parents=True)
+                probe = res_dir / "e2e_probe.py"
+                probe.write_text("OK = True\n", encoding="utf-8")
+                if hasattr(os, "symlink"):
+                    os.symlink("../Resources/ne_desktop", str(fw_dir / "ne_desktop"))
+                    with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
+                         mock.patch("app_launcher.runpy.run_path") as m_run2:
+                        app_launcher._run_bundled_module("ne_desktop/e2e_probe.py")
+                        m_run2.assert_called_once()
+                    with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(fw_dir)), \
+                         mock.patch("app_launcher.os.path.commonpath", side_effect=[str(fw_dir), ValueError("drv"), ValueError("drv")]):
+                        with self.assertRaises(ValueError):
+                            app_launcher._run_bundled_module("ne_desktop/e2e_probe.py")
+
 
 if __name__ == "__main__":
     unittest.main()

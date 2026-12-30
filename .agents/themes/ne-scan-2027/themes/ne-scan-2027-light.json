@@ -1,0 +1,30 @@
+{
+  "id": "ne-scan-2027-light",
+  "label": "NE_Scan 2027 Porcelain Precision",
+  "mode": "light",
+  "seeds": {
+    "background": "#F4F7FB",
+    "foreground": "#0F172A",
+    "primary": "#0369A1",
+    "primaryForeground": "#FFFFFF",
+    "codeForeground": "#0369A1",
+    "sidebar": "#FFFFFF",
+    "card": "#FFFFFF",
+    "homeGlow": "#0284C718",
+    "border": "#CBD5E1D9",
+    "cardBorder": "#D5DFECE6",
+    "link": "#0369A1",
+    "success": "#047857",
+    "warning": "#B45309",
+    "error": "#B91C1C"
+  },
+  "syntax": {
+    "comment": "#475569",
+    "keyword": "#0369A1",
+    "string": "#047857",
+    "function": "#1D4ED8",
+    "number": "#B45309",
+    "operator": "#334155",
+    "className": "#6D28D9"
+  }
+}

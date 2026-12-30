@@ -1,10 +1,10 @@
-# 🪟 NE_Scan สำหรับ Windows 10 / 11 (v2.7.0-beta.2026123002)
+# 🪟 NE_Scan สำหรับ Windows 10 / 11 (v2.7.0)
 
 โฟลเดอร์นี้รวมตัวเปิดและติดตั้ง shortcut สำหรับ Windows โดยแชร์โค้ดหลักจาก **`..\main-all-os\`** (สคริปต์สร้าง `.exe` อยู่ที่ `..\packaging\windows\build_win_exe.py`)
 
 ## ความต้องการ
 - **กรณีใช้ไฟล์ `.exe` สำเร็จรูป**: ไม่ต้องติดตั้ง Python เพิ่ม ใช้งานบน Windows 10 / 11 (64-bit) ได้ทันที
-- **กรณีรันจากซอร์สโค้ด**: Windows 10/11 + Python 3.11+ (ติ๊ก *Add python.exe to PATH*) และ `pip install "PySide6>=6.7"` สำหรับ Native Desktop App (CLI หลักยังเป็น **Zero External Dependencies**)
+- **กรณีรันจากซอร์สโค้ด**: Windows 10/11 + Python 3.11+ (ติ๊ก *Add python.exe to PATH*) และ `pip install "PySide6>=6.7" "certifi>=2024.8.30"` สำหรับ Native Desktop App (CLI หลักยังเป็น **Zero External Dependencies**)
 
 ## วิธีติดตั้งและใช้งาน
 
@@ -15,7 +15,7 @@
 
 > สำหรับผู้พัฒนาที่ต้องการสร้าง `.exe` เอง:
 > ```powershell
-> pip install "PySide6>=6.7" pyinstaller
+> pip install "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
 > python packaging\windows\build_win_exe.py
 > ```
 

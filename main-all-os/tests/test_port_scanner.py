@@ -53,6 +53,18 @@ class TestPortScanner(unittest.TestCase):
                 with self.subTest(bad_tgt=bad_tgt):
                     self.assertEqual(ps.parse_targets(bad_tgt), [])
 
+        self.assertEqual(ps.PORTS_DB_UPDATED, "2026-12")
+        keys = list(ps.SERVICE_PORTS.keys())
+        self.assertEqual(keys, sorted(keys))
+        self.assertEqual(ps.SERVICE_PORTS[4317], "OpenTelemetry-gRPC")
+        self.assertEqual(ps.SERVICE_PORTS[4318], "OpenTelemetry-HTTP")
+        self.assertEqual(ps.SERVICE_PORTS[5684], "CoAPS")
+        self.assertEqual(ps.SERVICE_PORTS[7844], "Cloudflare-Tunnel")
+        self.assertEqual(ps.SERVICE_PORTS[8883], "MQTTS")
+        self.assertEqual(ps.SERVICE_PORTS[11434], "Ollama-LLM")
+        self.assertEqual(ps.SERVICE_PORTS[41641], "Tailscale")
+        self.assertEqual(ps.SERVICE_PORTS[51820], "WireGuard")
+
         self.assertEqual(ps.get_preset_ports("web"), ps.WEB_PORTS)
         self.assertEqual(ps.get_preset_ports("unknown"), ps.QUICK_PORTS)
 

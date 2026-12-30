@@ -1,9 +1,11 @@
 """Mocked unit tests for updater.py (100% function coverage)."""
 
 import os
+import ssl
 import unittest
 from unittest import mock
 
+import ne_sources
 import updater
 from tests.helpers import FakeCompletedProcess, FakeHTTPResponse, suppress_output, temp_cwd
 
@@ -110,8 +112,16 @@ class TestUpdater(unittest.TestCase):
                 self.assertFalse(updater.get_local_git_info(repo_dir=str(tmp))["is_git_repo"])
 
     def test_fetch_json_and_check_github_update_channels(self):
-        with mock.patch("updater.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b'{"ok": true}')):
+        self.assertEqual(updater.GITHUB_API_RELEASES, ne_sources.GITHUB_API_RELEASES)
+        self.assertEqual(updater.GITHUB_API_COMMITS, ne_sources.GITHUB_API_COMMITS)
+        self.assertEqual(updater.GITHUB_RELEASES_WEB, ne_sources.GITHUB_RELEASES_WEB)
+
+        with mock.patch("updater.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b'{"ok": true}')) as m_open:
             self.assertEqual(updater._fetch_json("https://api.github.com/test"), {"ok": True})
+            ctx = m_open.call_args.kwargs.get("context")
+            self.assertIsInstance(ctx, ssl.SSLContext)
+            self.assertEqual(ctx.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(ctx.check_hostname)
 
         self.assertTrue(updater.is_trusted_remote("https://github.com/themoon-789/NE-Scan-Tools.git"))
         self.assertTrue(updater.is_trusted_remote("https://themoon-789@github.com/themoon-789/NE-Scan-Tools.git"))

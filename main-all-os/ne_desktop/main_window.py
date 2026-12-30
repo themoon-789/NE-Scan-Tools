@@ -44,17 +44,24 @@ from ne_desktop.theme import (
     apply_theme,
     create_infinity_icon,
     create_infinity_pixmap,
+    get_theme_tokens,
     load_ui_settings,
     save_ui_settings,
 )
 from ne_desktop.toolkit_tabs import (
+    ToolkitDomainWidget,
     build_diagnostics_tab,
     build_dns_ipam_tab,
     build_netops_tab,
     build_snmp_tab,
 )
 from ne_desktop.topology_view import TopologyTabWidget
-from ne_desktop.widgets import ConsolePanelWidget, ResultsTableWidget
+from ne_desktop.widgets import (
+    ConsolePanelWidget,
+    LineChartWidget,
+    RadialGaugeWidget,
+    ResultsTableWidget,
+)
 from ne_desktop.workers import (
     FunctionWorker,
     TERMINAL_TOOLS,
@@ -134,16 +141,18 @@ class NEScanMainWindow(QMainWindow):
         # Sidebar
         sidebar = QFrame()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(240)
+        sidebar.setFixedWidth(252)
         s_lay = QVBoxLayout(sidebar)
-        s_lay.setContentsMargins(12, 16, 12, 12)
-        s_lay.setSpacing(8)
+        s_lay.setContentsMargins(14, 18, 14, 14)
+        s_lay.setSpacing(10)
 
         brand_row = QHBoxLayout()
+        brand_row.setSpacing(10)
         logo = QLabel()
         logo.setPixmap(create_infinity_pixmap(42))
         brand_row.addWidget(logo)
         brand_col = QVBoxLayout()
+        brand_col.setSpacing(2)
         name_row = QHBoxLayout()
         brand_title = QLabel("NE_Scan")
         brand_title.setObjectName("BrandTitle")
@@ -173,7 +182,7 @@ class NEScanMainWindow(QMainWindow):
             "📡 SNMP, MIB & Switch",
             "🌍 DNS, WHOIS & IPAM",
             "🧰 Syslog, Flow & Config",
-            "🖧 Services & Terminal",
+            "🔌 Services & Terminal",
             "📄 Native Report Viewer",
         ]
         self.nav_list.addItems(nav_labels)
@@ -198,7 +207,8 @@ class NEScanMainWindow(QMainWindow):
         self.pages = QStackedWidget()
         self.page_wrap = QWidget()
         p_lay = QVBoxLayout(self.page_wrap)
-        p_lay.setContentsMargins(18, 16, 18, 16)
+        p_lay.setContentsMargins(20, 18, 20, 18)
+        p_lay.setSpacing(8)
         p_lay.addWidget(self.pages)
 
         self.pages.addWidget(self._build_dashboard_tab())
@@ -208,10 +218,14 @@ class NEScanMainWindow(QMainWindow):
         self.topology_tab = TopologyTabWidget(self.pool)
         self.pages.addWidget(self.topology_tab)
         self.pages.addWidget(self._build_lookup_tab())
-        self.pages.addWidget(build_diagnostics_tab(self.pool))
-        self.pages.addWidget(build_snmp_tab(self.pool))
-        self.pages.addWidget(build_dns_ipam_tab(self.pool))
-        self.pages.addWidget(build_netops_tab(self.pool))
+        self.diag_tab = build_diagnostics_tab(self.pool)
+        self.snmp_tab = build_snmp_tab(self.pool)
+        self.dns_tab = build_dns_ipam_tab(self.pool)
+        self.netops_tab = build_netops_tab(self.pool)
+        self.pages.addWidget(self.diag_tab)
+        self.pages.addWidget(self.snmp_tab)
+        self.pages.addWidget(self.dns_tab)
+        self.pages.addWidget(self.netops_tab)
         self.pages.addWidget(self._build_services_tab())
         self.report_viewer = NativeReportViewerWidget()
         self.pages.addWidget(self.report_viewer)
@@ -273,34 +287,57 @@ class NEScanMainWindow(QMainWindow):
             self.report_viewer.refresh_files()
 
     def set_theme_mode(self, mode: str) -> str:
-        """เปลี่ยนธีมของแอพและบันทึกลง QSettings"""
+        """เปลี่ยนธีมของแอพและกระจายการอัปเดตไปยัง custom widgets, topology และตารางทั้งหมด"""
         resolved = apply_theme(self.app, mode)
         self._theme_mode = mode
         if self.theme_combo.currentText() != mode:
             self.theme_combo.blockSignals(True)
             self.theme_combo.setCurrentText(mode)
             self.theme_combo.blockSignals(False)
+        if hasattr(self, "theme_badge_lbl"):
+            self.theme_badge_lbl.setText(get_theme_tokens(resolved)["name"])
+        self.topology_tab.apply_theme(resolved)
+        self.report_viewer.apply_theme(resolved)
+        for td in self.findChildren(ToolkitDomainWidget):
+            td.apply_theme(resolved)
+        for tbl in self.findChildren(ResultsTableWidget):
+            tbl.refresh_theme(resolved)
+        for chart in self.findChildren(LineChartWidget):
+            chart.update()
+        for gauge in self.findChildren(RadialGaugeWidget):
+            gauge.update()
         save_ui_settings(theme=mode)
         return resolved
 
     def _build_dashboard_tab(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        lay.setSpacing(12)
+        lay.setSpacing(14)
 
+        hdr = QHBoxLayout()
+        hdr_col = QVBoxLayout()
+        hdr_col.setSpacing(2)
         t = QLabel(f"ภาพรวมระบบ {ne_version.display_app_name()}")
         t.setObjectName("PageTitle")
         s = QLabel("Standalone Native Desktop App (PySide6 / Qt 6) — macOS · Windows · Linux · ไม่ต้องเปิด Browser")
         s.setObjectName("MutedText")
-        lay.addWidget(t)
-        lay.addWidget(s)
+        hdr_col.addWidget(t)
+        hdr_col.addWidget(s)
+        hdr.addLayout(hdr_col, 1)
+        self.theme_badge_lbl = QLabel(get_theme_tokens(self._theme_mode, app=self.app)["name"])
+        self.theme_badge_lbl.setObjectName("ThemePillBadge")
+        hdr.addWidget(self.theme_badge_lbl, 0, Qt.AlignmentFlag.AlignTop)
+        lay.addLayout(hdr)
 
         stats_grid = QGridLayout()
+        stats_grid.setSpacing(12)
         self._dash_stats: dict[str, tuple[QLabel, QLabel]] = {}
         for idx, (key, title) in enumerate((("ip", "LOCAL IP"), ("subnet", "DEFAULT SUBNET"), ("oui", "OUI DATABASE"), ("intel", "IP INTELLIGENCE"))):
             card = QFrame()
             card.setObjectName("Card")
             cl = QVBoxLayout(card)
+            cl.setContentsMargins(14, 12, 14, 12)
+            cl.setSpacing(4)
             lbl_h = QLabel(title)
             lbl_h.setObjectName("StatLabel")
             lbl_v = QLabel("-")
@@ -317,10 +354,13 @@ class NEScanMainWindow(QMainWindow):
         quick = QFrame()
         quick.setObjectName("Card")
         ql = QVBoxLayout(quick)
+        ql.setContentsMargins(14, 12, 14, 12)
+        ql.setSpacing(8)
         qh = QLabel("เริ่มต้นใช้งานด่วน (Quick Actions)")
         qh.setObjectName("StatLabel")
         ql.addWidget(qh)
         qrow = QHBoxLayout()
+        qrow.setSpacing(10)
         b_net = QPushButton("สแกนหาอุปกรณ์ใน LAN")
         b_net.setObjectName("PrimaryBtn")
         b_net.clicked.connect(lambda: self.nav_list.setCurrentRow(1))
@@ -341,10 +381,13 @@ class NEScanMainWindow(QMainWindow):
         upd = QFrame()
         upd.setObjectName("Card")
         ul = QVBoxLayout(upd)
+        ul.setContentsMargins(14, 12, 14, 12)
+        ul.setSpacing(8)
         uh = QLabel("🔄 App Update (Git / GitHub)")
         uh.setObjectName("StatLabel")
         ul.addWidget(uh)
         urow = QHBoxLayout()
+        urow.setSpacing(10)
         self.chan_combo = QComboBox()
         self.chan_combo.addItems(["stable", "beta"])
         self.chan_combo.setCurrentText(updater.load_update_channel())
@@ -359,7 +402,7 @@ class NEScanMainWindow(QMainWindow):
         urow.addWidget(btn_app)
         urow.addStretch()
         ul.addLayout(urow)
-        self.update_msg = QLabel("")
+        self.update_msg = QLabel("พร้อมตรวจสอบเวอร์ชันล่าสุด")
         self.update_msg.setObjectName("StatusBanner")
         ul.addWidget(self.update_msg)
         lay.addWidget(upd)
@@ -626,7 +669,7 @@ class NEScanMainWindow(QMainWindow):
     def _build_services_tab(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        t = QLabel("🖧 Embedded Services & Terminal Launchers")
+        t = QLabel("🔌 Embedded Services & Terminal Launchers")
         t.setObjectName("PageTitle")
         lay.addWidget(t)
 

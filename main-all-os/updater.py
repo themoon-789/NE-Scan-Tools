@@ -28,12 +28,17 @@ import urllib.error
 import urllib.request
 
 import mac_ip_db
+import ne_sources
+import ne_tls
 import ne_version
 
 ALLOWED_OWNER = "themoon-789"
 TRUSTED_RELEASE_AUTHORS = (ALLOWED_OWNER, "github-actions[bot]")
-DEFAULT_REPO = f"{ALLOWED_OWNER}/NE-Scan-Tools"
-DEFAULT_BRANCH = "main"
+DEFAULT_REPO = ne_sources.DEFAULT_GITHUB_REPO
+DEFAULT_BRANCH = ne_sources.DEFAULT_GITHUB_BRANCH
+GITHUB_API_RELEASES = ne_sources.GITHUB_API_RELEASES
+GITHUB_API_COMMITS = ne_sources.GITHUB_API_COMMITS
+GITHUB_RELEASES_WEB = ne_sources.GITHUB_RELEASES_WEB
 VALID_CHANNELS = ("stable", "beta")
 DEFAULT_CHANNEL = "stable"
 
@@ -248,7 +253,7 @@ def _fetch_json(url, timeout=8):
             "Accept": "application/vnd.github+json",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=ne_tls.create_ssl_context()) as resp:
         return json.loads(resp.read().decode("utf-8", errors="replace"))
 
 
@@ -330,7 +335,7 @@ def check_github_update(
             "remote_commit": None,
             "update_available": False,
             "is_prerelease": False,
-            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "release_url": ne_sources.github_releases_web_url(DEFAULT_REPO),
             "notes": "",
             "is_git_repo": local["is_git_repo"],
             "dirty": local["dirty"],
@@ -350,7 +355,7 @@ def check_github_update(
             "remote_commit": None,
             "update_available": False,
             "is_prerelease": False,
-            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "release_url": ne_sources.github_releases_web_url(DEFAULT_REPO),
             "notes": "",
             "is_git_repo": local["is_git_repo"],
             "dirty": local["dirty"],
@@ -370,7 +375,7 @@ def check_github_update(
             "remote_commit": None,
             "update_available": False,
             "is_prerelease": False,
-            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "release_url": ne_sources.github_releases_web_url(DEFAULT_REPO),
             "notes": "",
             "is_git_repo": local["is_git_repo"],
             "dirty": local["dirty"],
@@ -378,7 +383,7 @@ def check_github_update(
         }
 
     latest_ver = None
-    release_url = f"https://github.com/{repo}/releases"
+    release_url = ne_sources.github_releases_web_url(repo)
     notes = ""
     author = None
     latest_is_prerelease = False
@@ -414,7 +419,7 @@ def check_github_update(
     try:
         if include_beta:
             rel_list = _fetch_json(
-                f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                ne_sources.github_releases_url(repo, latest=False, per_page=20),
                 timeout=timeout,
             )
             if isinstance(rel_list, list):
@@ -433,7 +438,7 @@ def check_github_update(
                     )
         else:
             rel = _fetch_json(
-                f"https://api.github.com/repos/{repo}/releases/latest",
+                ne_sources.github_releases_url(repo, latest=True),
                 timeout=timeout,
             )
             if isinstance(rel, dict):
@@ -448,7 +453,7 @@ def check_github_update(
                     notes = (rel.get("body") or "")[:400]
                 else:
                     rel_list = _fetch_json(
-                        f"https://api.github.com/repos/{repo}/releases?per_page=20",
+                        ne_sources.github_releases_url(repo, latest=False, per_page=20),
                         timeout=timeout,
                     )
                     if isinstance(rel_list, list):
@@ -465,7 +470,7 @@ def check_github_update(
     except Exception as rel_exc:
         try:
             tags = _fetch_json(
-                f"https://api.github.com/repos/{repo}/tags?per_page=20",
+                ne_sources.github_tags_url(repo, per_page=20),
                 timeout=timeout,
             )
             if isinstance(tags, list) and tags:
@@ -477,7 +482,7 @@ def check_github_update(
     # 2. Check latest commit on branch
     try:
         commit_info = _fetch_json(
-            f"https://api.github.com/repos/{repo}/commits/{branch}",
+            ne_sources.github_commits_url(repo, branch),
             timeout=timeout,
         )
         if isinstance(commit_info, dict) and commit_info.get("sha"):

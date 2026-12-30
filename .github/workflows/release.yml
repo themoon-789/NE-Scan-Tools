@@ -37,15 +37,20 @@ jobs:
         if: "!startsWith(github.ref, 'refs/tags/v')"
         run: python scripts/bump_version.py --check
 
-      - name: Install Linux Qt runtime libraries & PySide6
+      - name: Install Linux Qt runtime libraries, PySide6 & certifi
         run: |
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
-          python -m pip install --upgrade pip "PySide6>=6.7"
+          python -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30"
 
       - name: Run unit tests & 100% function coverage gate
         working-directory: main-all-os
         run: python tests/verify_coverage.py
+
+      - name: Live DB & update server reachability check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python main-all-os/ne_sources.py --check --allow-rate-limit
 
   build-dist:
     name: build-dist (wheel, sdist, SBOM, SHA256)
@@ -117,13 +122,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PySide6 & PyInstaller
-        run: python3 -m pip install --upgrade pip "PySide6>=6.7" pyinstaller
+      - name: Install PySide6, certifi & PyInstaller
+        run: python3 -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
 
-      - name: Build macOS NE_Scan.app & .dmg
+      - name: Build, E2E verify macOS NE_Scan.app & create .dmg
         run: |
           python3 packaging/macos/build_mac_app.py --mode pyinstaller --dmg
           plutil -lint mac-os/NE_Scan.app/Contents/Info.plist
+          find mac-os/NE_Scan.app -path '*/certifi/cacert.pem' -size +0c | grep -q .
+          mac-os/NE_Scan.app/Contents/MacOS/NE_Scan --version
+          python3 main-all-os/tests/e2e_packaged_app.py --app mac-os/NE_Scan.app
           ls -lh mac-os/NE_Scan_v*.dmg
 
       - name: Upload macOS DMG artifact
@@ -145,10 +153,10 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PySide6 & PyInstaller
-        run: python -m pip install --upgrade pip "PySide6>=6.7" pyinstaller
+      - name: Install PySide6, certifi & PyInstaller
+        run: python -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
 
-      - name: Build Windows NE_Scan .exe
+      - name: Build & E2E verify Windows NE_Scan .exe
         shell: pwsh
         run: |
           python packaging/windows/build_win_exe.py
@@ -156,6 +164,7 @@ jobs:
           if (-not $exe) { throw "Missing Windows .exe artifact in dist/" }
           Write-Host "Built: $($exe.FullName) ($($exe.Length) bytes)"
           & $exe.FullName --version
+          python main-all-os/tests/e2e_packaged_app.py --app $exe.FullName
 
       - name: Upload Windows EXE artifact
         uses: actions/upload-artifact@v7
@@ -163,9 +172,44 @@ jobs:
           name: windows-exe
           path: dist/NE_Scan_v*.exe
 
+  build-linux-tarball:
+    name: build-linux-tarball
+    needs: verify-release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+
+      - name: Install PySide6, certifi & PyInstaller
+        run: python3 -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
+
+      - name: Build & E2E verify Linux NE_Scan tarball
+        run: |
+          python3 packaging/linux/build_linux_app.py
+          find dist/NE_Scan-linux -path '*/certifi/cacert.pem' -size +0c | grep -q .
+          dist/NE_Scan-linux/NE_Scan --version
+          python3 main-all-os/tests/e2e_packaged_app.py --app dist/NE_Scan-linux/NE_Scan
+          ls -lh dist/NE_Scan_v*-linux-x86_64.tar.gz
+
+      - name: Upload Linux tarball artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-tarball
+          path: dist/NE_Scan_v*-linux-x86_64.tar.gz
+
   publish-release:
     name: publish-github-release
-    needs: [build-dist, build-macos-dmg, build-windows-exe]
+    needs: [build-dist, build-macos-dmg, build-windows-exe, build-linux-tarball]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
     permissions:
@@ -189,7 +233,13 @@ jobs:
           name: windows-exe
           path: artifacts
 
-      - name: Append DMG & EXE checksums and publish GitHub Release
+      - name: Download Linux tarball artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: linux-tarball
+          path: artifacts
+
+      - name: Append DMG, EXE & Linux tarball checksums and publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -198,21 +248,23 @@ jobs:
           shopt -s nullglob
           dmg_files=(NE_Scan_v*.dmg)
           exe_files=(NE_Scan_v*.exe)
-          if [ ${#dmg_files[@]} -eq 0 ] || [ ${#exe_files[@]} -eq 0 ]; then
-            echo "::error::Missing .dmg or .exe artifact in release staging directory"
+          tar_files=(NE_Scan_v*-linux-x86_64.tar.gz)
+          if [ ${#dmg_files[@]} -eq 0 ] || [ ${#exe_files[@]} -eq 0 ] || [ ${#tar_files[@]} -eq 0 ]; then
+            echo "::error::Missing .dmg, .exe, or -linux-x86_64.tar.gz artifact in release staging directory"
             ls -la
             exit 1
           fi
-          sha256sum "${dmg_files[@]}" "${exe_files[@]}" >> SHA256SUMS.txt
+          sha256sum "${dmg_files[@]}" "${exe_files[@]}" "${tar_files[@]}" >> SHA256SUMS.txt
           sha256sum -c SHA256SUMS.txt
 
           NOTES_FILE="$(mktemp)"
-          DMG_FILE="${dmg_files[0]}" EXE_FILE="${exe_files[0]}" python - <<'PY' > "$NOTES_FILE"
+          DMG_FILE="${dmg_files[0]}" EXE_FILE="${exe_files[0]}" TAR_FILE="${tar_files[0]}" python - <<'PY' > "$NOTES_FILE"
           import os, textwrap
 
           tag = os.environ["TAG"]
           dmg = os.environ["DMG_FILE"]
           exe = os.environ["EXE_FILE"]
+          tar = os.environ["TAR_FILE"]
           is_beta = "-beta." in tag
           app_name = "NE_Scan BETA.app" if is_beta else "NE_Scan.app"
           if is_beta:
@@ -227,6 +279,7 @@ jobs:
           ### 📦 Release Artifacts
           - **macOS Installer**: `{dmg}`
           - **Windows Standalone**: `{exe}`
+          - **Linux Standalone**: `{tar}` (`tar -xzf {tar} && ./NE_Scan-linux/NE_Scan`)
           - **Python Package**: `.whl` / `.tar.gz`, CycloneDX SBOM (`sbom.cdx.json`), `SHA256SUMS.txt`
 
           ### ⚠️ Unsigned Binary Notice (Gatekeeper & SmartScreen)

@@ -4,6 +4,7 @@
 
 import os
 import socket
+import sys
 import tempfile
 import threading
 import unittest
@@ -629,6 +630,22 @@ class TestCiscoToolsCore(unittest.TestCase):
             self.assertNotIn("EnablePass456!", logged)
             self.assertIn("Password: ****", logged)
             self.assertIn("ftp://ftpuser:****@10.0.0.4/c.bin", logged)
+
+            # resolve_writable_base: NE_SCAN_HOME, writable parentdir, frozen/read-only -> ne_paths, fallback
+            with patch.dict(os.environ, {"NE_SCAN_HOME": os.path.join(tmpdir, "ne_home")}, clear=False):
+                self.assertEqual(
+                    common.resolve_writable_base(tmpdir),
+                    os.path.join(os.path.abspath(os.path.join(tmpdir, "ne_home")), "data", "cisco_ios"),
+                )
+            with patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NE_SCAN_HOME", None)
+                self.assertEqual(common.resolve_writable_base(tmpdir), tmpdir)
+                import ne_paths
+                with patch.object(sys, "frozen", True, create=True):
+                    self.assertEqual(common.resolve_writable_base(tmpdir), os.path.join(ne_paths.DATA_DIR, "cisco_ios"))
+                with patch.object(sys, "frozen", True, create=True), \
+                     patch.dict(sys.modules, {"ne_paths": None}):
+                    self.assertTrue(common.resolve_writable_base(tmpdir).endswith(os.path.join("NE_Scan", "data", "cisco_ios")))
 
 
 if __name__ == "__main__":

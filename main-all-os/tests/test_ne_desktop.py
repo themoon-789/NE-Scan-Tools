@@ -83,7 +83,56 @@ class TestNeScanDesktopAndTheme(unittest.TestCase):
             self.assertEqual(theme.resolve_theme_mode("system", _APP), "dark")
 
         self.assertEqual(theme.apply_theme(_APP, "light"), "light")
+        self.assertEqual(theme.get_current_theme(), "light")
         self.assertEqual(theme.apply_theme(_APP, "dark"), "dark")
+        self.assertEqual(theme.get_current_theme(), "dark")
+
+        # Verify 2027 design tokens, font helpers, and WCAG AA contrast ratios
+        self.assertGreater(len(theme.ui_font(12).families()), 0)
+        self.assertGreater(len(theme.mono_font(11).families()), 0)
+        for mode in ("dark", "light"):
+            tokens = theme.get_theme_tokens(mode)
+            self.assertIn("bg", tokens)
+            self.assertIn("canvas_bg", tokens)
+            self.assertEqual(len(theme.get_chart_palette(mode)), 6)
+            self.assertIn("CRITICAL", theme.get_severity_colors(mode))
+            self.assertIn("gateway", theme.get_node_colors(mode))
+
+        def _rel_lum(hex_col: str) -> float:
+            h = hex_col.lstrip("#")
+            rgb = [int(h[i : i + 2], 16) / 255.0 for i in (0, 2, 4)]
+            lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+            return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+        def _contrast(fg: str, bg: str) -> float:
+            l1, l2 = _rel_lum(fg), _rel_lum(bg)
+            hi, lo = max(l1, l2), min(l1, l2)
+            return (hi + 0.05) / (lo + 0.05)
+
+        for mode in ("dark", "light"):
+            t = theme.get_theme_tokens(mode)
+            self.assertGreaterEqual(_contrast(t["text"], t["bg"]), 4.5, msg=f"{mode} text/bg contrast")
+            self.assertGreaterEqual(_contrast(t["text"], t["surface"]), 4.5, msg=f"{mode} text/surface contrast")
+            self.assertGreaterEqual(_contrast(t["muted"], t["surface"]), 4.5, msg=f"{mode} muted/surface contrast")
+            self.assertGreaterEqual(_contrast(t["accent_fg"], t["surface"]), 4.5, msg=f"{mode} accent_fg/surface contrast")
+            self.assertGreaterEqual(_contrast(t["accent_fg"], t["node_bg"]), 4.5, msg=f"{mode} accent_fg/node_bg contrast")
+            self.assertGreaterEqual(_contrast(t["primary_btn_text"], t["primary_btn_bg"]), 4.5, msg=f"{mode} primary btn contrast")
+            self.assertGreaterEqual(_contrast(t["emerald_text"], t["emerald"]), 4.5, msg=f"{mode} accent btn contrast")
+            for sev, col in theme.get_severity_colors(mode).items():
+                self.assertGreaterEqual(_contrast(col, t["surface"]), 4.5, msg=f"{mode} severity {sev} contrast")
+
+        # Verify zero Qt QSS parse warnings when applying dark & light themes
+        from PySide6.QtCore import qInstallMessageHandler
+
+        qt_msgs: list[str] = []
+        prev_handler = qInstallMessageHandler(lambda _t, _c, msg: qt_msgs.append(str(msg)))
+        try:
+            theme.apply_theme(_APP, "light")
+            theme.apply_theme(_APP, "dark")
+        finally:
+            qInstallMessageHandler(prev_handler)
+        qss_warnings = [m for m in qt_msgs if "Could not parse stylesheet" in m or "Unknown property" in m]
+        self.assertEqual(qss_warnings, [], msg=f"Unexpected QSS warnings: {qss_warnings}")
 
         pm = theme.create_infinity_pixmap(64)
         self.assertFalse(pm.isNull())
@@ -99,6 +148,23 @@ class TestNeScanDesktopAndTheme(unittest.TestCase):
             fake_qs.setValue.assert_any_call("ui/theme", "dark")
             fake_qs.setValue.assert_any_call("window/geometry", b"abc")
             fake_qs.sync.assert_called_once()
+
+        # Verify Antigravity 2027 theme plugin files exist, parse cleanly, and are not gitignored
+        import json
+        import subprocess
+        from pathlib import Path
+
+        repo_root = Path(__file__).resolve().parents[2]
+        theme_dir = repo_root / ".agents" / "themes" / "ne-scan-2027"
+        plugin_meta = json.loads((theme_dir / "plugin.json").read_text(encoding="utf-8"))
+        self.assertEqual(plugin_meta["category"], "themes")
+        for fname, mode in (("ne-scan-2027-dark.json", "dark"), ("ne-scan-2027-light.json", "light")):
+            t_json = json.loads((theme_dir / "themes" / fname).read_text(encoding="utf-8"))
+            self.assertEqual(t_json["mode"], mode)
+            self.assertIn("background", t_json["seeds"])
+            rel = f".agents/themes/ne-scan-2027/themes/{fname}"
+            rc = subprocess.run(["git", "check-ignore", "-q", rel], cwd=str(repo_root)).returncode
+            self.assertNotEqual(rc, 0, msg=f"{rel} must not be gitignored")
 
 
 class TestWorkersAndSecurity(unittest.TestCase):
@@ -300,6 +366,8 @@ class TestWorkersAndSecurity(unittest.TestCase):
                      mock.patch.object(workers.network_mapper, "export_mermaid_file"):
                     saved = workers.save_topology_outputs(topo, "Lab")
                     self.assertTrue(saved["html_file"].endswith(".html"))
+                    self.assertEqual(saved["output_dir"], str(out_dir))
+                    self.assertEqual(saved["html_path"], os.path.join(str(out_dir), saved["html_file"]))
 
                 with mock.patch.object(workers.network_mapper, "scan_targets_for_map", return_value=topo), \
                      mock.patch.object(workers.network_mapper, "enrich_topology_snmp") as m_enrich, \
@@ -398,23 +466,40 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             warning_threshold=10.0,
             critical_threshold=14.0,
         )
+        theme.apply_theme(_APP, "light")
+        lc.grab()
+        theme.apply_theme(_APP, "dark")
         lc.grab()
         lc.close()
 
         rg = widgets.RadialGaugeWidget()
         rg.resize(400, 140)
         rg.set_gauges([{"label": "CPU", "value": 45.0, "max": 100.0, "unit": "%"}, {"label": "RAM", "value": 92.0, "max": 100.0, "unit": "%"}])
+        theme.apply_theme(_APP, "light")
+        rg.grab()
+        theme.apply_theme(_APP, "dark")
         rg.grab()
         rg.close()
 
         tbl = widgets.ResultsTableWidget("T")
         tbl.set_rows([{"ip": "1.1.1.1", "severity": "CRITICAL"}, {"ip": "2.2.2.2", "status": "OK"}])
+        tbl.refresh_theme("light")
+        tbl.refresh_theme("dark")
         tbl._apply_filter("1.1")
         self.assertIn("1.1.1.1", tbl.build_csv_text())
         with temp_cwd() as tmp:
             out_csv = str(tmp / "out.csv")
             self.assertEqual(tbl.export_csv_dialog(out_csv), out_csv)
             self.assertTrue(os.path.isfile(out_csv))
+
+            # Verify default dialog path & bare filename route to OUTPUT_DIR
+            out_dir = tmp / "output"
+            with mock.patch.object(widgets.ne_paths, "OUTPUT_DIR", str(out_dir)), \
+                 mock.patch.object(widgets.QFileDialog, "getSaveFileName", return_value=(str(out_dir / "dialog.csv"), "CSV")) as m_save:
+                self.assertEqual(tbl.export_csv_dialog(), str(out_dir / "dialog.csv"))
+                self.assertEqual(m_save.call_args.args[2], os.path.join(str(out_dir), "ne_scan_export.csv"))
+                self.assertEqual(tbl.export_csv_dialog("bare.csv"), os.path.join(str(out_dir), "bare.csv"))
+                self.assertTrue((out_dir / "bare.csv").is_file())
         tbl.close()
 
         cp = widgets.ConsolePanelWidget("SCP", "extras/siraspaces/scp_server.py")
@@ -461,10 +546,12 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
         with temp_cwd() as tmp:
             png = str(tmp / "t.png")
             svg = str(tmp / "t.svg")
+            view.apply_theme("light")
             self.assertEqual(view.export_png(png), png)
             self.assertEqual(view.export_svg(svg), svg)
             self.assertTrue(os.path.isfile(png))
             self.assertTrue(os.path.isfile(svg))
+            view.apply_theme("dark")
         view.close()
 
         pool = mock.MagicMock()
@@ -479,10 +566,24 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             tab.choose_import_file("scan.csv")
             tab.save_current_map()
             tab.resolve_current_macs()
+        tab.apply_theme("light")
+        tab.apply_theme("dark")
         tab.show_inspector(topo["nodes"][0])
         with mock.patch.object(topology_view, "run_map_task", side_effect=RuntimeError("boom")):
             tab.start_live_scan()
         with temp_cwd() as tmp:
+            data_dir = tmp / "data"
+            out_dir = tmp / "output"
+            with mock.patch.object(topology_view.ne_paths, "DATA_DIR", str(data_dir)), \
+                 mock.patch.object(topology_view.ne_paths, "OUTPUT_DIR", str(out_dir)), \
+                 mock.patch.object(topology_view.QFileDialog, "getOpenFileName", return_value=("", "")) as m_open, \
+                 mock.patch.object(topology_view.QFileDialog, "getSaveFileName", side_effect=[(str(out_dir / "d.png"), "PNG"), (str(out_dir / "d.svg"), "SVG")]) as m_save:
+                tab.choose_import_file()
+                self.assertEqual(m_open.call_args.args[2], str(data_dir))
+                self.assertEqual(tab.export_png_dialog(), str(out_dir / "d.png"))
+                self.assertEqual(tab.export_svg_dialog(), str(out_dir / "d.svg"))
+                self.assertEqual(m_save.call_args_list[0].args[2], os.path.join(str(out_dir), "topology.png"))
+                self.assertEqual(m_save.call_args_list[1].args[2], os.path.join(str(out_dir), "topology.svg"))
             self.assertTrue(tab.export_png_dialog(str(tmp / "tab.png")).endswith(".png"))
             self.assertTrue(tab.export_svg_dialog(str(tmp / "tab.svg")).endswith(".svg"))
         tab.close()
@@ -507,6 +608,8 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
                  mock.patch.object(report_viewer, "generate_html_report_task", return_value={"ok": True, "file": "r.html"}):
                 rv = report_viewer.NativeReportViewerWidget()
                 self.assertEqual(rv.refresh_files(), 2)
+                rv.apply_theme("light")
+                rv.apply_theme("dark")
                 rv.file_list.setCurrentRow(0)
                 self.assertIsNotNone(rv.export_selected_html())
                 rv.file_list.setCurrentRow(0)
@@ -571,7 +674,8 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             win = main_window.NEScanMainWindow(_APP, initial_theme="dark")
             win.pool = mock.MagicMock()
             win.pool.start.side_effect = _sync_pool_start
-            win.set_theme_mode("light")
+            self.assertEqual(win.set_theme_mode("light"), "light")
+            self.assertEqual(win.set_theme_mode("dark"), "dark")
             win._on_tab_changed(0)
             win._on_tab_changed(11)
             win.chan_combo.setCurrentText("beta")

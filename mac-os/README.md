@@ -1,10 +1,10 @@
-# 🍎 NE_Scan สำหรับ macOS (v2.7.0-beta.2026123002)
+# 🍎 NE_Scan สำหรับ macOS (v2.7.0)
 
 โฟลเดอร์นี้รวมตัวเปิดและสคริปต์ติดตั้งสำหรับ macOS โดยแชร์โค้ดหลักจาก **`../main-all-os/`** (ตัวสร้าง `.app`/`.dmg` อยู่ที่ `../packaging/macos/build_mac_app.py`)
 
 ## ความต้องการ
 - macOS 12 ขึ้นไป
-- Python 3.11+ (`brew install python` หรือจาก python.org) และ `PySide6>=6.7` สำหรับรัน Native Desktop App จากซอร์สโค้ด (CLI หลักยังเป็น **Zero External Dependencies**)
+- Python 3.11+ (`brew install python` หรือจาก python.org) และ `"PySide6>=6.7"` + `"certifi>=2024.8.30"` สำหรับรัน Native Desktop App จากซอร์สโค้ด (CLI หลักยังเป็น **Zero External Dependencies**)
 
 ## วิธีติดตั้งและใช้งาน
 

@@ -33,14 +33,19 @@ jobs:
           python -c "import tomllib; tomllib.load(open('pyproject.toml', 'rb')); print('pyproject.toml OK')"
           python scripts/bump_version.py --check
 
-      - name: Install lint & SAST tools
-        run: python -m pip install --upgrade pip && pip install "ruff>=0.6.0" "bandit>=1.7.9"
+      - name: Install lint, SAST & TLS CA tools
+        run: python -m pip install --upgrade pip && pip install "ruff>=0.6.0" "bandit>=1.7.9" "certifi>=2024.8.30"
 
       - name: Ruff static check (errors & undefined names)
         run: ruff check main-all-os packaging scripts
 
       - name: Bandit SAST (medium/high severity & confidence)
         run: bandit -c pyproject.toml -r main-all-os packaging scripts -ll -ii
+
+      - name: Live DB & update server reachability check
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python main-all-os/ne_sources.py --check --allow-rate-limit
 
       - name: Secret & sensitive file guard
         run: |
@@ -77,8 +82,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
 
-      - name: Install PySide6 desktop runtime
-        run: python -m pip install --upgrade pip && pip install "PySide6>=6.7"
+      - name: Install PySide6 & certifi desktop runtime
+        run: python -m pip install --upgrade pip && pip install "PySide6>=6.7" "certifi>=2024.8.30"
 
       - name: Run unit tests & 100% function coverage gate
         working-directory: main-all-os
@@ -96,13 +101,70 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install PySide6 & PyInstaller
-        run: python3 -m pip install --upgrade pip "PySide6>=6.7" pyinstaller
+      - name: Install PySide6, certifi & PyInstaller
+        run: python3 -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
 
-      - name: Build & validate NE_Scan.app
+      - name: Build, validate & E2E test NE_Scan.app
         run: |
           python3 packaging/macos/build_mac_app.py --mode pyinstaller
           plutil -lint mac-os/NE_Scan.app/Contents/Info.plist
           test -x mac-os/NE_Scan.app/Contents/MacOS/NE_Scan
           test -f mac-os/NE_Scan.app/Contents/Resources/AppIcon.icns
+          find mac-os/NE_Scan.app -path '*/certifi/cacert.pem' -size +0c | grep -q .
           mac-os/NE_Scan.app/Contents/MacOS/NE_Scan --version
+          python3 main-all-os/tests/e2e_packaged_app.py --app mac-os/NE_Scan.app
+
+  windows-exe-build-check:
+    name: windows-exe-build-check
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install PySide6, certifi & PyInstaller
+        run: python -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
+
+      - name: Build, validate & E2E test NE_Scan .exe
+        shell: pwsh
+        run: |
+          python packaging/windows/build_win_exe.py
+          $exe = Get-ChildItem dist\NE_Scan_v*.exe | Select-Object -First 1
+          if (-not $exe) { throw "Missing Windows .exe artifact in dist/" }
+          & $exe.FullName --version
+          python main-all-os/tests/e2e_packaged_app.py --app $exe.FullName
+
+  linux-app-build-check:
+    name: linux-app-build-check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Install Linux Qt runtime libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgl1 libegl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0
+
+      - name: Install PySide6, certifi & PyInstaller
+        run: python3 -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30" pyinstaller
+
+      - name: Build, validate & E2E test NE_Scan-linux
+        run: |
+          python3 packaging/linux/build_linux_app.py
+          test -x dist/NE_Scan-linux/NE_Scan
+          test -f dist/NE_Scan-linux/ne-scan.desktop
+          test -f dist/NE_Scan-linux/AppIcon.png
+          find dist/NE_Scan-linux -path '*/certifi/cacert.pem' -size +0c | grep -q .
+          ls -lh dist/NE_Scan_v*-linux-x86_64.tar.gz
+          dist/NE_Scan-linux/NE_Scan --version
+          python3 main-all-os/tests/e2e_packaged_app.py --app dist/NE_Scan-linux/NE_Scan

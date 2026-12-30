@@ -4,12 +4,13 @@ NE_Scan Desktop — Native Interactive Topology View (`QGraphicsView`)
 ====================================================================
 แผนผังเครือข่าย Native แท้ รองรับ Tree / Radial / Cluster, ซูม/แพน/ลากโหนด,
 การ์ดโหนด 3 บรรทัด (IP / MAC / Vendor), Device Inspector, ตาราง MAC→Vendor,
-SNMP Switch Port/VLAN Enrichment และ Export PNG / SVG / JSON / Mermaid
+SNMP Switch Port/VLAN Enrichment และ Export PNG / SVG / JSON / Mermaid (Theme-Aware 2027)
 """
 
 from __future__ import annotations
 
 import math
+import os
 from typing import Any, Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QThreadPool
@@ -37,6 +38,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+import ne_paths
+from ne_desktop.theme import (
+    get_current_theme,
+    get_node_colors,
+    get_theme_tokens,
+    mono_font,
+    ui_font,
+)
 from ne_desktop.widgets import ResultsTableWidget
 from ne_desktop.workers import (
     FunctionWorker,
@@ -45,30 +54,19 @@ from ne_desktop.workers import (
     save_topology_outputs,
 )
 
-NODE_W = 216.0
-NODE_H = 74.0
+NODE_W = 224.0
+NODE_H = 78.0
 
-ROLE_COLORS: dict[str, str] = {
-    "internet": "#38bdf8",
-    "gateway": "#38bdf8",
-    "router": "#38bdf8",
-    "switch": "#f59e0b",
-    "network": "#f59e0b",
-    "ap": "#a78bfa",
-    "server": "#34d399",
-    "nas": "#34d399",
-    "camera": "#c084fc",
-    "iot": "#2dd4bf",
-    "default": "#60a5fa",
-}
+ROLE_COLORS: dict[str, str] = get_node_colors("dark")
 
 
-def _pick_node_color(node: dict[str, Any]) -> str:
+def _pick_node_color(node: dict[str, Any], theme_name: str | None = None) -> str:
+    colors = get_node_colors(theme_name)
     role = f"{node.get('role', '')} {node.get('device_type', '')} {node.get('role_label', '')}".lower()
-    for key, color in ROLE_COLORS.items():
-        if key in role:
+    for key, color in colors.items():
+        if key != "default" and key in role:
             return color
-    return ROLE_COLORS["default"]
+    return colors["default"]
 
 
 def compute_layout_positions(nodes: list[dict[str, Any]], mode: str = "tree") -> dict[str, QPointF]:
@@ -103,7 +101,13 @@ def compute_layout_positions(nodes: list[dict[str, Any]], mode: str = "tree") ->
         return positions
 
     # Tree layout: virtual/gateway on top, others evenly across lower rows
-    top_nodes = [n for n in nodes if n.get("is_virtual") or "gateway" in str(n.get("role", "")).lower() or "router" in str(n.get("role", "")).lower()]
+    top_nodes = [
+        n
+        for n in nodes
+        if n.get("is_virtual")
+        or "gateway" in str(n.get("role", "")).lower()
+        or "router" in str(n.get("role", "")).lower()
+    ]
     if not top_nodes:
         top_nodes = [nodes[0]]
     top_ids = {str(n.get("id", n.get("ip", i))) for i, n in enumerate(top_nodes)}
@@ -127,30 +131,45 @@ def compute_layout_positions(nodes: list[dict[str, Any]], mode: str = "tree") ->
 
 
 class TopologyNodeItem(QGraphicsRectItem):
-    """การ์ดโหนด 3 บรรทัด (IP / MAC / Vendor) ที่ลากย้ายและคลิกเลือกดู Inspector ได้"""
+    """การ์ดโหนด 3 บรรทัด (IP / MAC / Vendor) ที่ลากย้ายและคลิกเลือกดู Inspector ได้ (Theme-Aware)"""
 
     def __init__(
         self,
         node_data: dict[str, Any],
         on_select: Callable[[dict[str, Any]], None],
+        theme_name: str | None = None,
     ) -> None:
         super().__init__(QRectF(0, 0, NODE_W, NODE_H))
         self.node_data = node_data
         self._on_select = on_select
-        self._accent = QColor(_pick_node_color(node_data))
+        self._theme_name = theme_name
+        self._accent = QColor(_pick_node_color(node_data, theme_name))
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemSendsGeometryChanges, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
+    def set_theme(self, theme_name: str) -> None:
+        """อัปเดตธีมของการ์ดโหนดและสั่งวาดใหม่"""
+        self._theme_name = theme_name
+        self._accent = QColor(_pick_node_color(self.node_data, theme_name))
+        self.update()
+
     def paint(self, painter: QPainter, option: Any, widget: Any = None) -> None:  # noqa: N802
+        eff_theme = self._theme_name or get_current_theme()
+        tokens = get_theme_tokens(eff_theme)
+        self._accent = QColor(_pick_node_color(self.node_data, eff_theme))
+
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         rect = self.rect()
-        bg = QColor("#17233b")
-        border = self._accent if self.isSelected() else QColor(self._accent.red(), self._accent.green(), self._accent.blue(), 190)
+        bg = QColor(tokens["node_bg"])
+        if self.isSelected():
+            border = self._accent
+        else:
+            border = QColor(tokens["node_border"])
         painter.setBrush(QBrush(bg))
-        painter.setPen(QPen(border, 2.4 if self.isSelected() else 1.5))
-        painter.drawRoundedRect(rect, 10, 10)
+        painter.setPen(QPen(border, 2.4 if self.isSelected() else 1.4))
+        painter.drawRoundedRect(rect, 11, 11)
 
         painter.setBrush(QBrush(self._accent))
         painter.setPen(Qt.PenStyle.NoPen)
@@ -162,17 +181,17 @@ class TopologyNodeItem(QGraphicsRectItem):
         if self.node_data.get("rtt_ms") is not None:
             vend_txt = f"{vend_txt} · {self.node_data['rtt_ms']}ms"
 
-        painter.setPen(QColor("#e6edf7"))
-        painter.setFont(QFont("Menlo", 11, QFont.Weight.Bold))
-        painter.drawText(QRectF(14, 10, NODE_W - 22, 18), Qt.AlignmentFlag.AlignLeft, ip_txt)
+        painter.setPen(QColor(tokens["text"]))
+        painter.setFont(mono_font(11, QFont.Weight.Bold))
+        painter.drawText(QRectF(14, 10, NODE_W - 24, 20), Qt.AlignmentFlag.AlignLeft, ip_txt)
 
-        painter.setPen(QColor("#38bdf8"))
-        painter.setFont(QFont("Menlo", 9))
-        painter.drawText(QRectF(14, 30, NODE_W - 22, 16), Qt.AlignmentFlag.AlignLeft, mac_txt)
+        painter.setPen(QColor(tokens["accent_fg"]))
+        painter.setFont(mono_font(9, QFont.Weight.Medium))
+        painter.drawText(QRectF(14, 32, NODE_W - 24, 16), Qt.AlignmentFlag.AlignLeft, mac_txt)
 
-        painter.setPen(QColor("#94a3b8"))
-        painter.setFont(QFont("", 9))
-        painter.drawText(QRectF(14, 48, NODE_W - 22, 16), Qt.AlignmentFlag.AlignLeft, vend_txt)
+        painter.setPen(QColor(tokens["muted"]))
+        painter.setFont(ui_font(9))
+        painter.drawText(QRectF(14, 51, NODE_W - 24, 18), Qt.AlignmentFlag.AlignLeft, vend_txt)
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802
         super().mousePressEvent(event)
@@ -180,16 +199,34 @@ class TopologyNodeItem(QGraphicsRectItem):
 
 
 class TopologyGraphicsView(QGraphicsView):
-    """Canvas แผนผัง Native พร้อมซูมด้วย Scroll, แพนด้วยการลาก และ Export PNG / SVG"""
+    """Canvas แผนผัง Native พร้อมซูมด้วย Scroll, แพนด้วยการลาก และ Export PNG / SVG (Theme-Aware)"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
+        self._theme_name = get_current_theme()
+        tokens = get_theme_tokens(self._theme_name)
         self._scene = QGraphicsScene(parent)
-        self._scene.setBackgroundBrush(QBrush(QColor("#0b1220")))
+        self._scene.setBackgroundBrush(QBrush(QColor(tokens["canvas_bg"])))
+        self._edges: list[QGraphicsPathItem] = []
         super().__init__(self._scene, parent)
         self.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self.setDragMode(QGraphicsView.DragMode.ScrollHandDrag)
         self.setTransformationAnchor(QGraphicsView.ViewportAnchor.AnchorUnderMouse)
         self.setMinimumSize(460, 340)
+
+    def apply_theme(self, theme_name: str | None = None) -> None:
+        """ปรับสีพื้นหลัง Scene, เส้นเชื่อม และโหนดทั้งหมดให้เข้ากับธีม"""
+        eff = theme_name or get_current_theme()
+        self._theme_name = eff
+        tokens = get_theme_tokens(eff)
+        self._scene.setBackgroundBrush(QBrush(QColor(tokens["canvas_bg"])))
+        edge_pen = QPen(QColor(tokens["accent"]), 1.8)
+        for edge in self._edges:
+            edge.setPen(edge_pen)
+        for item in self._scene.items():
+            if isinstance(item, TopologyNodeItem):
+                item.set_theme(eff)
+        self._scene.update()
+        self.viewport().update()
 
     def render_topology(
         self,
@@ -200,6 +237,7 @@ class TopologyGraphicsView(QGraphicsView):
     ) -> int:
         """วาดโหนดและเส้นเชื่อมจาก topology dict ลง QGraphicsScene"""
         self._scene.clear()
+        self._edges.clear()
         if not topo or not isinstance(topo, dict):
             return 0
         q = str(filter_text or "").strip().lower()
@@ -208,7 +246,8 @@ class TopologyGraphicsView(QGraphicsView):
             nodes = [
                 n
                 for n in nodes
-                if q in f"{n.get('ip','')} {n.get('mac','')} {n.get('vendor','')} {n.get('hostname','')} {n.get('role_label','')}".lower()
+                if q
+                in f"{n.get('ip','')} {n.get('mac','')} {n.get('vendor','')} {n.get('hostname','')} {n.get('role_label','')}".lower()
             ]
         if not nodes:
             return 0
@@ -216,11 +255,12 @@ class TopologyGraphicsView(QGraphicsView):
         pos_map = compute_layout_positions(nodes, mode=layout_mode)
         item_map: dict[str, TopologyNodeItem] = {}
         cb = on_select or (lambda _d: None)
+        eff_theme = get_current_theme()
 
         for idx, n in enumerate(nodes):
             nid = str(n.get("id", n.get("ip", idx)))
             pt = pos_map.get(nid, QPointF(0, 0))
-            item = TopologyNodeItem(n, cb)
+            item = TopologyNodeItem(n, cb, theme_name=eff_theme)
             item.setPos(pt.x() - NODE_W / 2.0, pt.y() - NODE_H / 2.0)
             self._scene.addItem(item)
             item_map[nid] = item
@@ -245,15 +285,17 @@ class TopologyGraphicsView(QGraphicsView):
         return len(item_map)
 
     def _add_edge(self, src: TopologyNodeItem, dst: TopologyNodeItem) -> None:
+        tokens = get_theme_tokens(get_current_theme())
         p1 = src.pos() + QPointF(NODE_W / 2.0, NODE_H)
         p2 = dst.pos() + QPointF(NODE_W / 2.0, 0.0)
         mid_y = (p1.y() + p2.y()) / 2.0
         path = QPainterPath(p1)
         path.cubicTo(QPointF(p1.x(), mid_y), QPointF(p2.x(), mid_y), p2)
         line = QGraphicsPathItem(path)
-        line.setPen(QPen(QColor("#38bdf8"), 1.8))
+        line.setPen(QPen(QColor(tokens["accent"]), 1.8))
         line.setZValue(-1)
         self._scene.addItem(line)
+        self._edges.append(line)
 
     def fit_all(self) -> None:
         rect = self._scene.itemsBoundingRect()
@@ -268,32 +310,41 @@ class TopologyGraphicsView(QGraphicsView):
         self.scale(factor, factor)
 
     def export_png(self, out_path: str) -> str:
-        """บันทึกแผนผังเป็นไฟล์ PNG"""
+        """บันทึกแผนผังเป็นไฟล์ PNG (พื้นหลังตามธีมปัจจุบัน และรองรับ read-only CWD)"""
+        resolved = ne_paths.out_path(out_path)
+        parent = os.path.dirname(resolved)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        tokens = get_theme_tokens(get_current_theme())
         rect = self._scene.itemsBoundingRect().adjusted(-40, -40, 40, 40)
         w = max(400, int(rect.width()))
         h = max(300, int(rect.height()))
         img = QImage(w, h, QImage.Format.Format_ARGB32)
-        img.fill(QColor("#0b1220"))
+        img.fill(QColor(tokens["canvas_bg"]))
         painter = QPainter(img)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         self._scene.render(painter, QRectF(0, 0, w, h), rect)
         painter.end()
-        img.save(out_path, "PNG")
-        return out_path
+        img.save(resolved, "PNG")
+        return resolved
 
     def export_svg(self, out_path: str) -> str:
-        """บันทึกแผนผังเป็นไฟล์ SVG"""
+        """บันทึกแผนผังเป็นไฟล์ SVG (รองรับ read-only CWD)"""
+        resolved = ne_paths.out_path(out_path)
+        parent = os.path.dirname(resolved)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         rect = self._scene.itemsBoundingRect().adjusted(-40, -40, 40, 40)
         w = max(400, int(rect.width()))
         h = max(300, int(rect.height()))
         gen = QSvgGenerator()
-        gen.setFileName(out_path)
+        gen.setFileName(resolved)
         gen.setSize(QSize(w, h))
         gen.setViewBox(QRectF(0, 0, w, h))
         painter = QPainter(gen)
         self._scene.render(painter, QRectF(0, 0, w, h), rect)
         painter.end()
-        return out_path
+        return resolved
 
 
 class TopologyTabWidget(QWidget):
@@ -306,7 +357,7 @@ class TopologyTabWidget(QWidget):
         self._active_workers: list[FunctionWorker] = []
 
         lay = QVBoxLayout(self)
-        lay.setSpacing(8)
+        lay.setSpacing(10)
 
         title = QLabel("🗺️ Network Topology Mapper (Native QGraphicsView)")
         title.setObjectName("PageTitle")
@@ -315,6 +366,8 @@ class TopologyTabWidget(QWidget):
         card = QFrame()
         card.setObjectName("Card")
         c_lay = QVBoxLayout(card)
+        c_lay.setContentsMargins(14, 12, 14, 12)
+        c_lay.setSpacing(8)
 
         row1 = QHBoxLayout()
         self.target_input = QLineEdit()
@@ -331,6 +384,7 @@ class TopologyTabWidget(QWidget):
         c_lay.addLayout(row1)
 
         row2 = QHBoxLayout()
+        row2.setSpacing(10)
         self.switch_ip_input = QLineEdit()
         self.switch_ip_input.setPlaceholderText("Switch IP (SNMP Port/VLAN)")
         self.router_ip_input = QLineEdit()
@@ -340,8 +394,8 @@ class TopologyTabWidget(QWidget):
         self.auto_save_chk = QCheckBox("Auto-save")
         self.auto_save_chk.setChecked(True)
         self.online_oui_chk = QCheckBox("Online OUI")
-        row2.addWidget(self.switch_ip_input)
-        row2.addWidget(self.router_ip_input)
+        row2.addWidget(self.switch_ip_input, 1)
+        row2.addWidget(self.router_ip_input, 1)
         row2.addWidget(self.comm_input)
         row2.addWidget(self.auto_save_chk)
         row2.addWidget(self.online_oui_chk)
@@ -358,7 +412,16 @@ class TopologyTabWidget(QWidget):
         self.resolve_btn = QPushButton("🔎 Resolve MACs")
         self.export_png_btn = QPushButton("PNG")
         self.export_svg_btn = QPushButton("SVG")
-        for w in (self.layout_combo, self.search_input, self.fit_btn, self.reset_btn, self.save_all_btn, self.resolve_btn, self.export_png_btn, self.export_svg_btn):
+        for w in (
+            self.layout_combo,
+            self.search_input,
+            self.fit_btn,
+            self.reset_btn,
+            self.save_all_btn,
+            self.resolve_btn,
+            self.export_png_btn,
+            self.export_svg_btn,
+        ):
             row3.addWidget(w)
         c_lay.addLayout(row3)
 
@@ -376,6 +439,7 @@ class TopologyTabWidget(QWidget):
         insp_frame.setObjectName("SubCard")
         insp_frame.setMinimumWidth(260)
         insp_lay = QVBoxLayout(insp_frame)
+        insp_lay.setContentsMargins(12, 12, 12, 12)
         insp_title = QLabel("รายละเอียดอุปกรณ์ (Inspector)")
         insp_title.setStyleSheet("font-weight: 700;")
         insp_lay.addWidget(insp_title)
@@ -383,6 +447,7 @@ class TopologyTabWidget(QWidget):
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         form_wrap = QWidget()
+        form_wrap.setObjectName("TransparentWrap")
         self.inspector_form = QFormLayout(form_wrap)
         self._insp_labels: dict[str, QLabel] = {}
         for key in ("IP", "MAC", "OUI / Type", "Vendor", "Hostname", "OS", "Latency", "Ports", "Switch Port", "VLAN", "Port Speed"):
@@ -411,6 +476,11 @@ class TopologyTabWidget(QWidget):
         self.resolve_btn.clicked.connect(self.resolve_current_macs)
         self.export_png_btn.clicked.connect(self.export_png_dialog)
         self.export_svg_btn.clicked.connect(self.export_svg_dialog)
+
+    def apply_theme(self, theme_name: str | None = None) -> None:
+        """อัปเดตธีมให้ Canvas แผนผังและตาราง MAC→Vendor ทันที"""
+        self.view.apply_theme(theme_name)
+        self.devices_table.refresh_theme(theme_name)
 
     def _submit(self, fn: Callable[..., Any], on_done: Callable[[Any], None], *args: Any, **kwargs: Any) -> None:
         worker = FunctionWorker(fn, *args, **kwargs)
@@ -453,7 +523,10 @@ class TopologyTabWidget(QWidget):
         """นำเข้าไฟล์ CSV/JSON ใน data/ หรือ output/"""
         selected = file_path
         if not selected:
-            selected, _ = QFileDialog.getOpenFileName(self, "เลือกไฟล์ CSV/JSON", "", "Scan Files (*.csv *.json)")
+            os.makedirs(ne_paths.DATA_DIR, exist_ok=True)
+            selected, _ = QFileDialog.getOpenFileName(
+                self, "เลือกไฟล์ CSV/JSON", ne_paths.DATA_DIR, "Scan Files (*.csv *.json)"
+            )
         if not selected:
             return
         self.status_lbl.setText("⏳ กำลังโหลดแผนผังจากไฟล์...")
@@ -527,21 +600,27 @@ class TopologyTabWidget(QWidget):
         self.status_lbl.setText("✅ อัปเดตชื่อผู้ผลิต MAC เรียบร้อย")
 
     def export_png_dialog(self, out_path: str | None = None) -> str:
+        """บันทึกแผนผังเป็น PNG ลง OUTPUT_DIR โดยปลอดภัยแม้ CWD อ่านได้อย่างเดียว"""
         target = out_path
         if not target:
-            target, _ = QFileDialog.getSaveFileName(self, "Export Topology PNG", "topology.png", "PNG Images (*.png)")
+            os.makedirs(ne_paths.OUTPUT_DIR, exist_ok=True)
+            default_png = os.path.join(ne_paths.OUTPUT_DIR, "topology.png")
+            target, _ = QFileDialog.getSaveFileName(self, "Export Topology PNG", default_png, "PNG Images (*.png)")
         if not target:
             return ""
-        self.view.export_png(target)
-        self.status_lbl.setText(f"✅ บันทึก PNG แล้ว: {target}")
-        return target
+        saved = self.view.export_png(target)
+        self.status_lbl.setText(f"✅ บันทึก PNG แล้ว: {saved}")
+        return saved
 
     def export_svg_dialog(self, out_path: str | None = None) -> str:
+        """บันทึกแผนผังเป็น SVG ลง OUTPUT_DIR โดยปลอดภัยแม้ CWD อ่านได้อย่างเดียว"""
         target = out_path
         if not target:
-            target, _ = QFileDialog.getSaveFileName(self, "Export Topology SVG", "topology.svg", "SVG Files (*.svg)")
+            os.makedirs(ne_paths.OUTPUT_DIR, exist_ok=True)
+            default_svg = os.path.join(ne_paths.OUTPUT_DIR, "topology.svg")
+            target, _ = QFileDialog.getSaveFileName(self, "Export Topology SVG", default_svg, "SVG Files (*.svg)")
         if not target:
             return ""
-        self.view.export_svg(target)
-        self.status_lbl.setText(f"✅ บันทึก SVG แล้ว: {target}")
-        return target
+        saved = self.view.export_svg(target)
+        self.status_lbl.setText(f"✅ บันทึก SVG แล้ว: {saved}")
+        return saved

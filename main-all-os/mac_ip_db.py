@@ -26,12 +26,12 @@ import urllib.request
 from datetime import datetime
 
 from ne_paths import DATA_DIR
+from ne_sources import IEEE_OUI_CSV_URL, ONLINE_OUI_API_URL
+import ne_tls
 from ne_version import APP_NAME, __version__ as APP_VERSION
 
 # ─── App & Database Metadata ────────────────────────────────────────
 DB_UPDATED = "2026-12"
-IEEE_OUI_CSV_URL = "https://standards-oui.ieee.org/oui/oui.csv"
-ONLINE_OUI_API_URL = "https://api.macvendors.com/{mac}"
 OUI_CACHE_PATH = os.path.join(DATA_DIR, "oui_cache.json")
 
 _OUI_CACHE_MEM = {}
@@ -312,7 +312,8 @@ OUI_DATABASE = {
     '0C:75:BD': 'Cisco', '0C:75:D2': 'Hikvision', '0C:85:25': 'Cisco',
     '0C:89:10': 'Samsung', '0C:8D:DB': 'Cisco', '0C:96:BF': 'Huawei',
     '0C:A6:4C': 'Hikvision', '0C:C4:7A': 'Supermicro', '0C:D6:BD': 'Huawei',
-    '0C:D9:96': 'Cisco', '0C:F5:A4': 'Cisco', '10:05:CA': 'Cisco',
+    '0C:D9:96': 'Cisco', '0C:F5:A4': 'Cisco', '10:00:3B': 'Espressif',
+    '10:05:CA': 'Cisco',
     '10:0C:6B': 'Netgear', '10:0D:7F': 'Netgear', '10:12:FB': 'Hikvision',
     '10:1B:54': 'Huawei', '10:1D:C0': 'Samsung', '10:1F:74': 'Hewlett-Packard',
     '10:2A:B3': 'Xiaomi', '10:30:47': 'Samsung', '10:40:F3': 'Apple',
@@ -333,7 +334,7 @@ OUI_DATABASE = {
     '14:EB:B6': 'TP-Link', '14:F6:5A': 'Xiaomi', '14:FE:B5': 'Dell',
     '18:03:73': 'Dell', '18:0C:AC': 'Canon', '18:22:7E': 'Samsung',
     '18:33:9D': 'Cisco', '18:3A:2D': 'Samsung', '18:3D:A2': 'Huawei',
-    '18:55:0F': 'Cisco', '18:59:33': 'Cisco', '18:59:36': 'Xiaomi',
+    '18:3E:EF': 'Apple', '18:55:0F': 'Cisco', '18:59:33': 'Cisco', '18:59:36': 'Xiaomi',
     '18:64:72': 'Aruba/HPE', '18:66:DA': 'Dell', '18:67:B0': 'Samsung',
     '18:68:CB': 'Hikvision', '18:69:D8': 'Tuya', '18:80:25': 'Hikvision',
     '18:8B:45': 'Cisco', '18:8B:9D': 'Cisco', '18:9C:5D': 'Cisco',
@@ -345,7 +346,7 @@ OUI_DATABASE = {
     '1C:17:D3': 'Cisco', '1C:1D:67': 'Huawei', '1C:1D:86': 'Cisco',
     '1C:3B:F3': 'TP-Link', '1C:40:24': 'Dell', '1C:5A:3E': 'Xiaomi',
     '1C:5F:2B': 'D-Link', '1C:62:B8': 'Samsung', '1C:66:AA': 'Samsung',
-    '1C:6A:7A': 'Cisco', '1C:7E:E5': 'D-Link', '1C:87:2C': 'ASUSTek',
+    '1C:6A:1B': 'Ubiquiti', '1C:6A:7A': 'Cisco', '1C:7E:E5': 'D-Link', '1C:87:2C': 'ASUSTek',
     '1C:8E:5C': 'Huawei', '1C:AA:07': 'Cisco', '1C:AB:A7': 'Apple',
     '1C:AF:05': 'Samsung', '1C:B7:2C': 'ASUSTek', '1C:C1:DE': 'Hewlett-Packard',
     '1C:DE:A7': 'Cisco', '1C:E6:C7': 'Cisco', '1C:E8:5D': 'Cisco',
@@ -368,7 +369,7 @@ OUI_DATABASE = {
     '24:AB:81': 'Apple', '24:B1:05': 'Hikvision', '24:B6:57': 'Cisco',
     '24:B6:FD': 'Dell', '24:BE:05': 'Hewlett-Packard', '24:C6:96': 'Samsung',
     '24:DB:AC': 'Huawei', '24:DB:ED': 'Samsung', '24:DE:C6': 'Aruba/HPE',
-    '24:E9:B3': 'Cisco', '28:0D:FC': 'Sony', '28:10:7B': 'D-Link',
+    '24:E9:B3': 'Cisco', '24:F6:77': 'Apple', '28:0D:FC': 'Sony', '28:10:7B': 'D-Link',
     '28:27:BF': 'Samsung', '28:34:A2': 'Cisco', '28:37:37': 'Apple',
     '28:3C:E4': 'Huawei', '28:52:61': 'Cisco', '28:57:BE': 'Hikvision',
     '28:5F:DB': 'Huawei', '28:6A:BA': 'Apple', '28:6C:07': 'Xiaomi',
@@ -397,8 +398,8 @@ OUI_DATABASE = {
     '34:00:A3': 'Huawei', '34:08:04': 'D-Link', '34:09:62': 'Hikvision',
     '34:12:98': 'Huawei', '34:14:5F': 'Samsung', '34:15:9E': 'Apple',
     '34:17:EB': 'Dell', '34:23:BA': 'Samsung', '34:36:3B': 'Apple',
-    '34:40:B5': 'IBM', '34:62:88': 'Cisco', '34:64:A9': 'Hewlett-Packard',
-    '34:6A:C2': 'Huawei', '34:6F:90': 'Cisco', '34:80:B3': 'Xiaomi',
+    '34:40:B5': 'IBM', '34:56:FE': 'Cisco Meraki', '34:62:88': 'Cisco', '34:64:A9': 'Hewlett-Packard',
+    '34:6A:C2': 'Huawei', '34:6F:90': 'Cisco', '34:7C:25': 'Apple', '34:80:B3': 'Xiaomi',
     '34:A8:4E': 'Cisco', '34:BD:C8': 'Cisco', '34:C3:AC': 'Samsung',
     '34:C6:DD': 'Hikvision', '34:CD:BE': 'Huawei', '34:CE:00': 'Xiaomi',
     '34:DB:FD': 'Cisco', '34:E5:EC': 'Palo Alto Networks', '34:E6:D7': 'Dell',
@@ -412,9 +413,10 @@ OUI_DATABASE = {
     '38:EC:E4': 'Samsung', '38:ED:18': 'Cisco', '3C:06:30': 'Apple',
     '3C:08:F6': 'Cisco', '3C:0E:23': 'Cisco', '3C:1B:F8': 'Hikvision',
     '3C:22:FB': 'Apple', '3C:2A:F4': 'Brother', '3C:47:11': 'Huawei',
-    '3C:4A:92': 'Hewlett-Packard', '3C:52:82': 'Hewlett-Packard', '3C:5A:37': 'Samsung',
+    '3C:4A:92': 'Hewlett-Packard', '3C:52:82': 'Hewlett-Packard', '3C:52:A1': 'TP-Link',
+    '3C:5A:37': 'Samsung',
     '3C:5E:C3': 'Cisco', '3C:62:00': 'Samsung', '3C:67:8C': 'Huawei',
-    '3C:7A:8A': 'Huawei', '3C:8B:FE': 'Samsung', '3C:97:0E': 'Intel',
+    '3C:7A:8A': 'Huawei', '3C:84:27': 'Espressif', '3C:8B:FE': 'Samsung', '3C:97:0E': 'Intel',
     '3C:A8:2A': 'Dell', '3C:BD:3E': 'Xiaomi', '3C:CD:5D': 'Xiaomi',
     '3C:CE:73': 'Cisco', '3C:D9:2B': 'Hewlett-Packard', '3C:DA:2A': 'Dahua',
     '3C:DF:1E': 'Cisco', '3C:EC:EF': 'Supermicro', '3C:EF:8C': 'Dahua',
@@ -475,7 +477,7 @@ OUI_DATABASE = {
     '5C:B9:02': 'Hewlett-Packard', '5C:DD:70': 'Hikvision', '5C:E9:31': 'TP-Link',
     '5C:F3:FC': 'IBM', '5C:F9:38': 'Apple', '5C:F9:DD': 'Dell',
     '60:08:10': 'Huawei', '60:08:91': 'Hikvision', '60:12:8B': 'Canon',
-    '60:1E:02': 'Samsung', '60:45:BD': 'Hewlett-Packard', '60:45:CB': 'ASUSTek',
+    '60:1E:02': 'Samsung', '60:22:32': 'Ubiquiti', '60:45:BD': 'Hewlett-Packard', '60:45:CB': 'ASUSTek',
     '60:6B:BD': 'Samsung', '60:8F:5C': 'Samsung', '60:A1:0A': 'Samsung',
     '60:AF:6D': 'Samsung', '60:D0:A9': 'Samsung', '60:DE:44': 'Huawei',
     '60:E3:27': 'TP-Link', '60:E7:01': 'Huawei', '60:F4:45': 'Apple',
@@ -485,11 +487,12 @@ OUI_DATABASE = {
     '64:77:91': 'Samsung', '64:7C:E8': 'Palo Alto Networks', '64:7E:B0': 'Hikvision',
     '64:B3:10': 'Samsung', '64:B4:73': 'Xiaomi', '64:CC:2E': 'Xiaomi',
     '64:D1:54': 'MikroTik', '64:DB:8B': 'Hikvision', '64:EB:8C': 'Epson',
-    '64:F2:FB': 'Hikvision', '68:05:CA': 'Intel', '68:48:98': 'Samsung',
+    '64:F2:FB': 'Hikvision', '68:05:CA': 'Intel', '68:3A:1E': 'Cisco Meraki', '68:48:98': 'Samsung',
     '68:5B:35': 'Apple', '68:6D:BC': 'Hikvision', '68:72:51': 'Ubiquiti',
     '68:89:C1': 'Huawei', '68:96:7B': 'Apple', '68:A0:F6': 'Huawei',
     '68:B5:99': 'Hewlett-Packard', '68:DA:73': 'Haiyingzhilian', '68:DA:73:A': 'Haiyingzhilian',
     '68:DA:73:AB': 'Haiyingzhilian', '68:DF:DD': 'Xiaomi', '68:EB:AE': 'Samsung',
+    '68:FF:7B': 'TP-Link',
     '6C:0E:0D': 'Huawei', '6C:2F:2C': 'Samsung', '6C:3B:6B': 'MikroTik',
     '6C:3B:E5': 'Hewlett-Packard', '6C:5A:B0': 'TP-Link', '6C:72:E7': 'Apple',
     '6C:AE:8B': 'IBM', '6C:B0:CE': 'Netgear', '6C:C2:17': 'Hewlett-Packard',
@@ -499,19 +502,19 @@ OUI_DATABASE = {
     '70:2E:80': 'Hikvision', '70:4C:A5': 'Fortinet', '70:4F:57': 'TP-Link',
     '70:54:F5': 'Huawei', '70:56:81': 'Apple', '70:5A:0F': 'Hewlett-Packard',
     '70:72:3C': 'Huawei', '70:7B:E8': 'Huawei', '70:85:C4': 'Ruijie Networks',
-    '70:A8:E3': 'Huawei', '70:B5:E8': 'Dell', '70:F9:27': 'Samsung',
+    '70:A7:41': 'Ubiquiti', '70:A8:E3': 'Huawei', '70:B5:E8': 'Dell', '70:F9:27': 'Samsung',
     '74:0A:E1': 'Uniview', '74:23:44': 'Xiaomi', '74:3F:C2': 'Hikvision',
     '74:45:CE': 'Samsung', '74:46:A0': 'Hewlett-Packard', '74:4D:28': 'MikroTik',
     '74:51:BA': 'Xiaomi', '74:83:C2': 'Ubiquiti', '74:86:7A': 'Dell',
     '74:88:2A': 'Huawei', '74:91:1A': 'Ruckus', '74:99:75': 'IBM',
     '74:A5:28': 'Samsung', '74:D0:2B': 'ASUSTek', '74:DA:88': 'Hikvision',
     '74:E1:B6': 'Apple', '74:E6:E2': 'Dell', '78:07:54': 'Hikvision',
-    '78:1D:BA': 'Huawei', '78:1F:DB': 'Samsung', '78:25:AD': 'Samsung',
+    '78:1C:3C': 'Espressif', '78:1D:BA': 'Huawei', '78:1F:DB': 'Samsung', '78:25:AD': 'Samsung',
     '78:2B:CB': 'Dell', '78:31:C1': 'Apple', '78:40:E4': 'Samsung',
     '78:44:76': 'TP-Link', '78:45:C4': 'Dell', '78:47:1D': 'Samsung',
     '78:48:59': 'Hewlett-Packard', '78:52:1A': 'Samsung', '78:54:2E': 'D-Link',
     '78:59:5E': 'Samsung', '78:6A:89': 'Huawei', '78:7B:8A': 'Apple',
-    '78:84:3C': 'Sony', '78:8A:20': 'Ubiquiti', '78:A6:A0': 'Hikvision',
+    '78:84:3C': 'Sony', '78:8A:20': 'Ubiquiti', '78:9A:18': 'MikroTik', '78:A6:A0': 'Hikvision',
     '78:A8:73': 'Samsung', '78:AB:BB': 'Samsung', '78:AC:C0': 'Hewlett-Packard',
     '78:BD:BC': 'Samsung', '78:C1:AE': 'Hikvision', '78:D6:F0': 'Samsung',
     '78:D7:52': 'Huawei', '78:E3:B5': 'Hewlett-Packard', '78:E7:D1': 'Hewlett-Packard',
@@ -555,14 +558,14 @@ OUI_DATABASE = {
     '94:57:A5': 'Hewlett-Packard', '94:63:D1': 'Samsung', '94:76:B7': 'Samsung',
     '94:77:2B': 'Huawei', '94:B4:0F': 'Aruba/HPE', '94:B8:6D': 'Samsung',
     '94:D7:71': 'Samsung', '94:DB:C9': 'Huawei', '94:DD:F8': 'Brother',
-    '94:E1:AC': 'Hikvision', '94:EC:13': 'Hikvision', '94:FE:22': 'Huawei',
+    '94:E1:AC': 'Hikvision', '94:E6:86': 'Espressif', '94:EC:13': 'Hikvision', '94:FE:22': 'Huawei',
     '94:FF:3C': 'Fortinet', '98:01:A7': 'Apple', '98:0C:82': 'Samsung',
-    '98:0D:67': 'Hikvision', '98:39:8E': 'Samsung', '98:4B:E1': 'Hewlett-Packard',
+    '98:0D:67': 'Hikvision', '98:18:88': 'Cisco Meraki', '98:25:4A': 'TP-Link', '98:39:8E': 'Samsung', '98:4B:E1': 'Hewlett-Packard',
     '98:52:B1': 'Samsung', '98:83:89': 'Samsung', '98:8B:0A': 'Hikvision',
     '98:90:96': 'Dell', '98:9D:E5': 'Hikvision', '98:DA:C4': 'TP-Link',
     '98:DF:82': 'Hikvision', '98:E7:43': 'Dell', '98:E7:F4': 'Hewlett-Packard',
     '98:E7:F5': 'Huawei', '98:F1:12': 'Hikvision', '98:F6:21': 'Hikvision',
-    '98:FA:E3': 'Xiaomi', '9C:02:98': 'Samsung', '9C:14:63': 'Dahua',
+    '98:FA:E3': 'Xiaomi', '98:FE:54': 'Raspberry Pi', '9C:02:98': 'Samsung', '9C:14:63': 'Dahua',
     '9C:28:EF': 'Huawei', '9C:37:F4': 'Huawei', '9C:3A:AF': 'Samsung',
     '9C:65:B0': 'Samsung', '9C:74:1A': 'Huawei', '9C:8E:99': 'Hewlett-Packard',
     '9C:99:A0': 'Xiaomi', '9C:B2:B2': 'Huawei', '9C:B6:54': 'Hewlett-Packard',
@@ -573,7 +576,7 @@ OUI_DATABASE = {
     'A0:39:EE': 'Dahua', 'A0:40:A0': 'Netgear', 'A0:48:1C': 'Hewlett-Packard',
     'A0:57:E3': 'Huawei', 'A0:63:91': 'Netgear', 'A0:6D:09': 'Huawei',
     'A0:82:1F': 'Samsung', 'A0:86:C6': 'Xiaomi', 'A0:88:B4': 'Intel',
-    'A0:B4:A5': 'Samsung', 'A0:BD:1D': 'Dahua', 'A0:CB:FD': 'Samsung',
+    'A0:A3:B3': 'Espressif', 'A0:B4:A5': 'Samsung', 'A0:BD:1D': 'Dahua', 'A0:CB:FD': 'Samsung',
     'A0:CC:2B': 'Hikvision', 'A0:D3:C1': 'Hewlett-Packard', 'A0:F3:C1': 'TP-Link',
     'A0:FF:0C': 'Hikvision', 'A4:07:B6': 'Samsung', 'A4:11:94': 'Lenovo',
     'A4:14:37': 'Hikvision', 'A4:1F:72': 'Dell', 'A4:25:71': 'IBM',
@@ -584,12 +587,13 @@ OUI_DATABASE = {
     'A4:BA:76': 'Huawei', 'A4:BA:DB': 'Dell', 'A4:BE:2B': 'Huawei',
     'A4:CF:12': 'Espressif', 'A4:D5:C2': 'Hikvision', 'A4:DC:BE': 'Huawei',
     'A8:06:00': 'Samsung', 'A8:16:B2': 'Samsung', 'A8:20:66': 'Apple',
-    'A8:57:4E': 'TP-Link', 'A8:7C:01': 'Samsung', 'A8:B1:D4': 'Hewlett-Packard',
+    'A8:51:AB': 'Apple', 'A8:57:4E': 'TP-Link', 'A8:7C:01': 'Samsung', 'A8:B1:D4': 'Hewlett-Packard',
     'A8:C8:3A': 'Huawei', 'AC:0E:AB': 'Espressif',
     'AC:16:2D': 'Hewlett-Packard', 'AC:17:C8': 'Cisco Meraki', 'AC:18:26': 'Epson',
     'AC:1C:26': 'Hikvision', 'AC:1D:DF': 'Hikvision', 'AC:1F:6B': 'Supermicro',
     'AC:22:0B': 'ASUSTek', 'AC:36:13': 'Samsung', 'AC:4E:91': 'Huawei',
-    'AC:5F:3E': 'Samsung', 'AC:61:EA': 'Huawei', 'AC:84:C6': 'TP-Link',
+    'AC:5F:3E': 'Samsung', 'AC:61:EA': 'Huawei', 'AC:71:2E': 'Fortinet',
+    'AC:84:C6': 'TP-Link', 'AC:8B:A9': 'Ubiquiti',
     'AC:9B:0A': 'Sony', 'AC:A3:1E': 'Aruba/HPE', 'AC:B9:2F': 'Hikvision',
     'AC:BC:32': 'Apple', 'AC:C1:EE': 'Xiaomi', 'AC:CB:51': 'Hikvision',
     'AC:CC:8E': 'Axis Communications', 'AC:CF:85': 'Huawei', 'AC:DE:48': 'Private (Docker)',
@@ -605,7 +609,7 @@ OUI_DATABASE = {
     'B4:0C:25': 'Palo Alto Networks', 'B4:15:13': 'Huawei', 'B4:22:00': 'Brother',
     'B4:30:52': 'Huawei', 'B4:39:D6': 'Hewlett-Packard', 'B4:3A:28': 'Samsung',
     'B4:47:5E': 'Huawei', 'B4:52:7E': 'Sony', 'B4:75:0E': 'Belkin',
-    'B4:79:A7': 'Samsung', 'B4:96:91': 'Intel', 'B4:99:BA': 'Hewlett-Packard',
+    'B4:79:A7': 'Samsung', 'B4:8A:5F': 'Juniper Networks', 'B4:96:91': 'Intel', 'B4:99:BA': 'Hewlett-Packard',
     'B4:A3:82': 'Hikvision', 'B4:B0:24': 'TP-Link', 'B4:B5:2F': 'Hewlett-Packard',
     'B4:CD:27': 'Huawei', 'B4:E1:0F': 'Dell', 'B4:E6:2D': 'Espressif',
     'B4:EF:39': 'Samsung', 'B4:FB:E4': 'Ubiquiti', 'B8:08:D7': 'Huawei',
@@ -619,7 +623,7 @@ OUI_DATABASE = {
     'BC:5E:33': 'Hikvision', 'BC:60:A7': 'Sony', 'BC:72:B1': 'Samsung',
     'BC:75:74': 'Huawei', 'BC:76:70': 'Samsung', 'BC:85:1F': 'Samsung',
     'BC:9B:5E': 'Hikvision', 'BC:9C:31': 'Huawei', 'BC:AD:28': 'Hikvision',
-    'BC:B1:F3': 'Samsung', 'BC:BA:C2': 'Hikvision', 'BC:D1:1F': 'Samsung',
+    'BC:B1:F3': 'Samsung', 'BC:BA:C2': 'Hikvision', 'BC:D0:74': 'Apple', 'BC:D1:1F': 'Samsung',
     'BC:EE:7B': 'ASUSTek', 'C0:06:C3': 'TP-Link', 'C0:19:7C': 'Samsung',
     'C0:25:E9': 'TP-Link', 'C0:2C:5C': 'Hikvision', 'C0:3F:0E': 'Netgear',
     'C0:51:7E': 'Hikvision', 'C0:56:27': 'Belkin', 'C0:56:E3': 'Hikvision',
@@ -653,7 +657,7 @@ OUI_DATABASE = {
     'D4:01:C3': 'MikroTik', 'D4:40:F0': 'Huawei', 'D4:43:A8': 'Dahua',
     'D4:61:2E': 'Huawei', 'D4:61:9D': 'Apple', 'D4:6A:A8': 'Huawei',
     'D4:6D:6D': 'Hikvision', 'D4:6E:0E': 'TP-Link', 'D4:6E:5C': 'Huawei',
-    'D4:81:D7': 'Dell', 'D4:85:64': 'Hewlett-Packard', 'D4:87:D8': 'Samsung',
+    'D4:76:A0': 'Fortinet', 'D4:81:D7': 'Dell', 'D4:85:64': 'Hewlett-Packard', 'D4:87:D8': 'Samsung',
     'D4:88:90': 'Samsung', 'D4:94:E8': 'Huawei', 'D4:97:0B': 'Xiaomi',
     'D4:A6:51': 'Tuya', 'D4:AE:52': 'Dell', 'D4:B1:10': 'Huawei',
     'D4:BE:D9': 'Dell', 'D4:C9:EF': 'Hewlett-Packard', 'D4:CA:6D': 'MikroTik',
@@ -661,7 +665,7 @@ OUI_DATABASE = {
     'D8:07:B6': 'TP-Link', 'D8:3A:DD': 'Raspberry Pi', 'D8:47:32': 'TP-Link',
     'D8:49:0B': 'Huawei', 'D8:49:2F': 'Canon', 'D8:50:E6': 'ASUSTek',
     'D8:57:EF': 'Samsung', 'D8:90:E8': 'Samsung', 'D8:9D:67': 'Hewlett-Packard',
-    'D8:9E:F3': 'Dell', 'D8:C4:E9': 'Samsung', 'D8:C7:71': 'Huawei',
+    'D8:9E:F3': 'Dell', 'D8:B3:70': 'Ubiquiti', 'D8:C4:E9': 'Samsung', 'D8:C7:71': 'Huawei',
     'D8:C7:C8': 'Aruba/HPE', 'D8:D3:85': 'Hewlett-Packard', 'D8:E0:E1': 'Hikvision',
     'DC:07:F8': 'Hikvision', 'DC:09:4C': 'Huawei', 'DC:2B:61': 'Apple',
     'DC:2C:6E': 'MikroTik', 'DC:4A:3E': 'Hewlett-Packard', 'DC:4F:22': 'Espressif',
@@ -673,7 +677,7 @@ OUI_DATABASE = {
     'E0:55:3D': 'Cisco Meraki', 'E0:63:DA': 'Ubiquiti', 'E0:91:F5': 'Netgear',
     'E0:97:96': 'Huawei', 'E0:99:71': 'Samsung', 'E0:B9:BA': 'Apple',
     'E0:BA:AD': 'Hikvision', 'E0:CA:3C': 'Hikvision', 'E0:CB:1D': 'Samsung',
-    'E0:DB:10': 'Samsung', 'E0:DF:13': 'Hikvision', 'E4:11:5B': 'Hewlett-Packard',
+    'E0:CB:BC': 'Cisco Meraki', 'E0:DB:10': 'Samsung', 'E0:DF:13': 'Hikvision', 'E4:11:5B': 'Hewlett-Packard',
     'E4:12:1D': 'Samsung', 'E4:24:6C': 'Dahua', 'E4:35:C8': 'Huawei',
     'E4:3E:D7': 'Hikvision', 'E4:40:E2': 'Samsung', 'E4:43:4B': 'Dell',
     'E4:4E:2D': 'Dahua', 'E4:58:B8': 'Samsung', 'E4:5F:01': 'Raspberry Pi',
@@ -694,16 +698,16 @@ OUI_DATABASE = {
     'EC:B9:70': 'Ruijie Networks', 'EC:C8:9C': 'Hikvision', 'EC:CB:30': 'Huawei',
     'EC:E0:9B': 'Samsung', 'EC:F4:BB': 'Dell', 'EC:FA:BC': 'Espressif',
     'F0:08:F1': 'Samsung', 'F0:18:98': 'Apple', 'F0:1F:AF': 'Dell',
-    'F0:25:B7': 'Samsung', 'F0:2F:A7': 'Huawei', 'F0:43:47': 'Huawei',
+    'F0:25:B7': 'Samsung', 'F0:2F:4B': 'Apple', 'F0:2F:A7': 'Huawei', 'F0:43:47': 'Huawei',
     'F0:5A:09': 'Samsung', 'F0:62:81': 'Hewlett-Packard', 'F0:6B:CA': 'Samsung',
     'F0:72:8C': 'Samsung', 'F0:7D:68': 'D-Link', 'F0:92:1C': 'Hewlett-Packard',
     'F0:9F:C2': 'Ubiquiti', 'F0:A7:31': 'TP-Link', 'F0:B4:29': 'Xiaomi',
     'F0:C8:50': 'Huawei', 'F0:D4:F6': 'Huawei', 'F4:03:43': 'Hewlett-Packard',
-    'F4:09:D8': 'Samsung', 'F4:0E:22': 'Samsung', 'F4:42:8F': 'Samsung',
+    'F4:09:D8': 'Samsung', 'F4:0E:22': 'Samsung', 'F4:1E:57': 'MikroTik', 'F4:42:8F': 'Samsung',
     'F4:55:9C': 'Huawei', 'F4:5C:89': 'Apple', 'F4:63:49': 'Huawei',
     'F4:66:0E': 'Hikvision', 'F4:6B:EF': 'Netgear', 'F4:70:18': 'Hikvision',
     'F4:7B:5E': 'Samsung', 'F4:7D:EF': 'Samsung', 'F4:8B:32': 'Xiaomi',
-    'F4:8E:38': 'Dell', 'F4:9F:54': 'Samsung', 'F4:C7:14': 'Huawei',
+    'F4:8E:38': 'Dell', 'F4:92:BF': 'Ubiquiti', 'F4:9F:54': 'Samsung', 'F4:C7:14': 'Huawei',
     'F4:CE:46': 'Hewlett-Packard', 'F4:DC:F9': 'Huawei', 'F4:E3:FB': 'Huawei',
     'F4:EC:38': 'TP-Link', 'F4:F2:6D': 'TP-Link', 'F8:01:13': 'Huawei',
     'F8:04:2E': 'Samsung', 'F8:1A:67': 'TP-Link', 'F8:25:51': 'Epson',
@@ -761,17 +765,22 @@ KNOWN_IP_SERVICES = [
     (ipaddress.ip_network("1.1.1.2/32"), "Cloudflare DNS (Malware Block)", "Public DNS"),
     (ipaddress.ip_network("1.1.1.3/32"), "Cloudflare DNS (Family)", "Public DNS"),
     (ipaddress.ip_network("2606:4700:4700::1111/128"), "Cloudflare DNS (IPv6)", "Public DNS"),
+    (ipaddress.ip_network("2606:4700:4700::1001/128"), "Cloudflare DNS (IPv6 Secondary)", "Public DNS"),
     (ipaddress.ip_network("8.8.8.8/32"), "Google Public DNS", "Public DNS"),
     (ipaddress.ip_network("8.8.4.4/32"), "Google Public DNS (Secondary)", "Public DNS"),
     (ipaddress.ip_network("2001:4860:4860::8888/128"), "Google Public DNS (IPv6)", "Public DNS"),
+    (ipaddress.ip_network("2001:4860:4860::8844/128"), "Google Public DNS (IPv6 Secondary)", "Public DNS"),
     (ipaddress.ip_network("9.9.9.9/32"), "Quad9 DNS (Security)", "Public DNS"),
     (ipaddress.ip_network("149.112.112.112/32"), "Quad9 DNS (Secondary)", "Public DNS"),
+    (ipaddress.ip_network("2620:fe::fe/128"), "Quad9 DNS (IPv6 Security)", "Public DNS"),
+    (ipaddress.ip_network("2620:fe::9/128"), "Quad9 DNS (IPv6 Secondary)", "Public DNS"),
     (ipaddress.ip_network("208.67.222.222/32"), "OpenDNS (Cisco Umbrella)", "Public DNS"),
     (ipaddress.ip_network("208.67.220.220/32"), "OpenDNS (Secondary)", "Public DNS"),
     (ipaddress.ip_network("94.140.14.14/32"), "AdGuard DNS", "Public DNS"),
     (ipaddress.ip_network("94.140.15.15/32"), "AdGuard DNS (Secondary)", "Public DNS"),
     (ipaddress.ip_network("76.76.2.0/24"), "Control D DNS", "Public DNS"),
     (ipaddress.ip_network("45.90.28.0/24"), "NextDNS", "Public DNS"),
+    (ipaddress.ip_network("2a07:a8c0::/29"), "NextDNS (IPv6)", "Public DNS"),
     # Multicast Protocols
     (ipaddress.ip_network("224.0.0.1/32"), "All Hosts (IGMP)", "Multicast Protocol"),
     (ipaddress.ip_network("224.0.0.2/32"), "All Routers / HSRPv1", "Multicast Protocol"),
@@ -798,6 +807,7 @@ KNOWN_IP_SERVICES = [
     (ipaddress.ip_network("151.101.0.0/16"), "Fastly CDN", "Cloud/CDN"),
     (ipaddress.ip_network("172.17.0.0/16"), "Docker Default Bridge", "Container/Mesh"),
     (ipaddress.ip_network("100.64.0.0/10"), "CGNAT / Tailscale Mesh", "Container/Mesh"),
+    (ipaddress.ip_network("fd7a:115c:a1e0::/48"), "Tailscale IPv6 Mesh (ULA)", "Container/Mesh"),
 ]
 
 
@@ -916,7 +926,7 @@ def lookup_vendor_online(mac_address, timeout=2.0, save_cache=True):
     url = ONLINE_OUI_API_URL.format(mac=urllib.parse.quote(norm))
     req = urllib.request.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with urllib.request.urlopen(req, timeout=timeout, context=ne_tls.create_ssl_context()) as resp:
             text = resp.read().decode("utf-8", errors="replace").strip()
     except Exception:
         return "Unknown"
@@ -1005,7 +1015,7 @@ def update_oui_cache(url=IEEE_OUI_CSV_URL, cache_path=None, timeout=20):
     """ดาวน์โหลด IEEE OUI CSV แล้วบันทึกเป็น JSON cache (ต้องใช้อินเทอร์เน็ต)"""
     global _OUI_CACHE_MEM, _OUI_CACHE_META
     req = urllib.request.Request(url, headers={"User-Agent": f"{APP_NAME}/{APP_VERSION}"})
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=ne_tls.create_ssl_context()) as resp:
         raw_text = resp.read().decode("utf-8", errors="replace")
 
     reader = csv.DictReader(io.StringIO(raw_text))

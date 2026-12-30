@@ -25,7 +25,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 ---
 
-# NE_Scan — All-OS Network Security Toolkit (v2.7.0-beta.2026123002)
+# NE_Scan — All-OS Network Security Toolkit (v2.7.0)
 
 [![CI](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml/badge.svg)](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -60,7 +60,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 ## แผนผังเครือข่าย Interactive พร้อมระบุ MAC & Vendor
 
-นำเข้าผลสแกนหรือสแกนสดเพื่อจับคู่ **MAC Address → Vendor & Device Type** พร้อมตารางกรองข้อมูลใน Web UI และเปิดแผนผัง **Interactive HTML5/SVG** (รองรับ Tree / Radial / Cluster และ Export เป็น SVG, PNG, Mermaid `.mmd`)
+นำเข้าผลสแกนหรือสแกนสดเพื่อจับคู่ **MAC Address → Vendor & Device Type** พร้อมตารางกรองข้อมูลใน Native Desktop App และเปิดแผนผัง **Interactive HTML5/SVG** (รองรับ Tree / Radial / Cluster และ Export เป็น SVG, PNG, Mermaid `.mmd`)
 
 <p align="center">
   <img src="docs/pictures/webui-topology-real.png" width="100%" alt="NE_Scan Web UI Topology Mapper tab showing Office-LAN summary, vendor counts, and searchable MAC-to-Vendor device table.">
@@ -100,7 +100,7 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 | --- | --- | --- | --- |
 | **ราคา & License** | **ฟรี, Open Source (MIT)** | ฟรีบางส่วน / เสียรายปีสำหรับฟีเจอร์ทีม | ฟรี (มักขาด UI รวมศูนย์) |
 | **Core Dependencies** | **0 (Python 3.11+ Stdlib ล้วน)** | ต้องติดตั้ง Runtime / GUI Framework หนัก | มักต้องลง Binary / Libs แยกหลายตัว |
-| **รูปแบบการใช้งาน** | **Offline Web UI + Interactive CLI + Flags** | Desktop App หรือ CLI แยกส่วน | CLI อย่างเดียว |
+| **รูปแบบการใช้งาน** | **Native Desktop App (PySide6) + Interactive CLI + Flags** | Desktop App หรือ CLI แยกส่วน | CLI อย่างเดียว |
 | **ชุดเครื่องมือในตัว** | **Scan + Vuln + Topology + Monitor + OUI + Cisco** | เน้นอย่างใดอย่างหนึ่ง | ต้องต่อท่อหลายสคริปต์เอง |
 | **ระบบอัปเดต** | **สลับ Stable / Beta ในแอปพร้อมตรวจ SHA-256** | โหลดติดตั้งใหม่เอง | อัปเดตผ่าน Package Manager ทีละตัว |
 
@@ -109,14 +109,14 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 ## ครบทุกเครื่องมือในที่เดียว
 
 - **Network Discovery & OS Fingerprinting** (`network_scanner.py`) — ค้นหาอุปกรณ์ใน subnet พร้อม IP, MAC, Vendor, ประเภทอุปกรณ์ และ OS
-- **TCP/UDP Port & Banner Scanner** (`port_scanner.py`) — ตรวจจับ 141 common ports รวมถึงพอร์ตยุคใหม่ (`Proxmox`, `Ollama`, `Tailscale`, `WireGuard`)
-- **Vulnerability Scanner** (`vuln_scanner.py`) — ตรวจ Default Credentials, Security Headers, SSL/TLS, RTSP และ CVEs (Hikvision, Dahua, Cisco IOS XE, FortiOS, OpenSSH, Apache)
+- **TCP/UDP Port & Banner Scanner** (`port_scanner.py`) — ตรวจจับ 415 service ports รวมถึงพอร์ตยุคใหม่ (`Proxmox`, `Ollama`, `Tailscale`, `WireGuard`, `OpenTelemetry`, `Cloudflare-Tunnel`, `MQTTS`)
+- **Vulnerability Scanner** (`vuln_scanner.py`) — ตรวจ Default Credentials, Security Headers, SSL/TLS, RTSP และ CVEs (Cisco IOS XE/ISE/ASA, FortiOS, PAN-OS, Ivanti, Hikvision, Dahua, OpenSSH, Apache Tomcat)
 - **Network Device & Windows Audit** (`net_device_audit.py`, `windows_audit.py`) — ตรวจ Router/Switch/Firewall และตรวจสอบ Windows Hardening
 - **Continuous Monitor & Broadcast Alert** (`monitor.py`, `bcast_simple.py`, `broadcast_monitor.py`) — เฝ้าระวังอุปกรณ์เข้า/ออก Real-time และตรวจจับ Broadcast Storm / ARP Flood
-- **IP / MAC / OUI / Subnet Lookup** (`lookup_tool.py`, `mac_ip_db.py`) — ฐานข้อมูลกลาง 2,040 OUI / 69 vendors รองรับ MAC แบบ Cisco dotted, IPv4/IPv6 RFC, Wildcard Mask และ `--update-oui`
+- **IP / MAC / OUI / Subnet Lookup** (`lookup_tool.py`, `mac_ip_db.py`) — ฐานข้อมูลกลาง 2,070 OUI / 69 vendors (December 2026) รองรับ MAC แบบ Cisco dotted, IPv4/IPv6 RFC, Wildcard Mask และ `--update-oui`
 - **HTML Dashboard Report** (`report_generator.py`) — แปลง JSON ผลสแกนเป็นรายงาน HTML แบบ Interactive ได้ในคลิกเดียว
 - **Cisco IOS Toolkit & SCP/SFTP Server** (`extras/CiscoIOS_v0.6/`, `extras/siraspaces/scp_server.py`) — จัดการ Baseline, Upgrade, ACL, Monitor และรับ-ส่งไฟล์ IOS/IOS-XE/NX-OS
-- **NE_Scan Engineering Toolkit** (`ne_toolkit/` & `toolkit_cli.py`) — ชุดเครื่องมือวิศวกรรมเครือข่ายแบบ Zero-dependency รวม **SNMPv1/v2c/v3 + Offline MIB DB** (`20` โมดูล / `318` OIDs), **Switch Port Mapper** (รองรับ Cisco `@vlan`), **Router Subnet List**, **DNS Structure / Audit / WHOIS**, **SQLite IPAM** (`data/ne_scan.sqlite`), **Syslog / SNMP Trap / NetFlow v5** collectors, **TFTP Server**, **Config Diff / Archive**, **Wake-on-LAN**, **Cisco Type-7**, **All-OS Ping RTT/Jitter & Traceroute** พร้อมกราฟ SVG ใน Web UI
+- **NE_Scan Engineering Toolkit** (`ne_toolkit/` & `toolkit_cli.py`) — ชุดเครื่องมือวิศวกรรมเครือข่ายแบบ Zero-dependency รวม **SNMPv1/v2c/v3 + Offline MIB DB** (`20` โมดูล / `318` OIDs), **Switch Port Mapper** (รองรับ Cisco `@vlan`), **Router Subnet List**, **DNS Structure / Audit / WHOIS**, **SQLite IPAM** (`data/ne_scan.sqlite`), **Syslog / SNMP Trap / NetFlow v5** collectors, **TFTP Server**, **Config Diff / Archive**, **Wake-on-LAN**, **Cisco Type-7**, **All-OS Ping RTT/Jitter & Traceroute** พร้อมกราฟ SVG ใน Native Desktop App
 
 <details>
 <summary>📋 ตารางเครื่องมือทั้งหมดใน <code>main-all-os/</code> (กดเพื่อขยายดูรายการ 1–F และ U)</summary>
@@ -137,7 +137,7 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 | B | 🗺️ Network Map | `network_mapper.py` | แผนผังเครือข่าย ASCII / Interactive HTML5 / Mermaid |
 | C | 🖧 Cisco IOS Toolkit | `extras/CiscoIOS_v0.6/main.py` | จัดการ Cisco IOS/IOS-XE (Baseline, Upgrade, ACL, Monitor) |
 | D | 📦 SCP/SFTP Server | `extras/siraspaces/scp_server.py` | เซิร์ฟเวอร์ SCP/SFTP สำหรับ Cisco IOS/IOS-XE/NX-OS |
-| E | 🔎 IP/MAC/Subnet Lookup | `lookup_tool.py` | ฐานข้อมูลกลาง `mac_ip_db.py` (2,040 OUI / 69 vendors, `--update-oui`) |
+| E | 🔎 IP/MAC/Subnet Lookup | `lookup_tool.py` | ฐานข้อมูลกลาง `mac_ip_db.py` (2,070 OUI / 69 vendors, `--update-oui`) |
 | F | 🔒 Security Monitor | `security_monitor.py` | ตรวจ Webcam/Mic & Failed Logon (Windows) |
 | T | 🧰 NE Engineering Kit | `toolkit_cli.py` / `ne_toolkit/` | SNMP/MIB, Switch Map (`@vlan`), Subnet List, DNS/WHOIS, IPAM (SQLite), Syslog/Trap/NetFlow, TFTP, Config Diff, WoL, Type-7, Ping/Trace |
 | U | 🔄 App Updater | `updater.py` | ตรวจสอบและอัปเดตแอปผ่าน Git/GitHub (`--check` / `--apply` / `--status` / `--channel`) |
@@ -164,7 +164,7 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 | แพลตฟอร์ม | ไฟล์ติดตั้ง | วิธีใช้งาน |
 | --- | --- | --- |
 | **macOS** | `NE_Scan_v<ver>.dmg` | เปิด `.dmg` แล้วลาก **`NE_Scan.app`** (หรือ **`NE_Scan BETA.app`**) ไปวางใน `/Applications` |
-| **Windows 10/11** | `NE_Scan_v<ver>.exe` | ดับเบิลคลิกเปิด Desktop Web UI ทันที หรือรันผ่าน PowerShell ด้วย `--cli` / `--version` |
+| **Windows 10/11** | `NE_Scan_v<ver>.exe` | ดับเบิลคลิกเปิด Native Desktop App ทันที หรือรันผ่าน PowerShell ด้วย `--cli` / `--version` |
 | **Homebrew (Template)** | [packaging/homebrew/ne-scan-tools.rb](packaging/homebrew/ne-scan-tools.rb) | `brew tap themoon-789/tap && brew install ne-scan-tools` (สำหรับรุ่น Stable) |
 
 > ⚠️ **หมายเหตุไฟล์ยังไม่ได้ Code Sign**:
@@ -177,7 +177,25 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 | **`stable`** *(ค่าเริ่มต้น)* | อัปเดตเฉพาะ Release ตัวจริง (`vX.Y.Z`) ข้าม tag `-beta.` ทั้งหมด | ผู้ใช้งานทั่วไปและระบบจริง |
 | **`beta`** *(opt-in)* | รับ Pre-release ล่วงหน้า (`vX.Y.Z-beta.YYYYMMDDNN`) พร้อมป้าย **BETA** | ผู้ทดสอบฟีเจอร์ใหม่ก่อนออก Stable |
 
-สลับผ่าน CLI ด้วย `python3 main-all-os/updater.py --channel beta --check` (ดูสถานะ `--status`, กลับ `stable` ด้วย `--channel stable`) หรือกดสลับในหน้า Dashboard ของ Web UI
+สลับผ่าน CLI ด้วย `python3 main-all-os/updater.py --channel beta --check` (ดูสถานะ `--status`, กลับ `stable` ด้วย `--channel stable`) หรือกดสลับในหน้า Dashboard ของ Native Desktop App
+
+## Database Sources & Reference Registry (December 2026)
+
+ฐานข้อมูลทั้งหมดใน NE_Scan อัปเดตล่าสุดเมื่อ **December 2026 (`2026-12`)** และรวมศูนย์ไว้ใน `main-all-os/ne_sources.py`:
+
+| Dataset / Module | Version Date | Upstream Reference Sources |
+| --- | --- | --- |
+| **MAC / OUI & IP Intelligence** (`mac_ip_db.py`) | `2026-12` (2,070 OUIs / 69 vendors) | `https://standards-oui.ieee.org/oui/oui.csv`, `https://api.macvendors.com/{mac}`, IANA IPv4 & IPv6 Special-Purpose Registries (`iana-ipv4-special-registry-1.csv`, `iana-ipv6-special-registry-1.csv`) |
+| **Vulnerability & CVE Signatures** (`vuln_scanner.py`) | `2026-12` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, `https://nvd.nist.gov/vuln/detail/` |
+| **Service & Port Registry** (`port_scanner.py`) | `2026-12` (415 ports) | `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv` |
+| **Offline SNMP MIB DB** (`ne_toolkit/mibs.py`) | `2026-12` (20 modules / 318 OIDs) | IETF RFC & Cisco Enterprise MIB Specifications |
+| **App Update & Network Intel** (`updater.py`, `network_mapper.py`) | Live HTTPS (Strict TLS) | `https://api.github.com/repos/themoon-789/NE-Scan-Tools/releases?per_page=5`, `https://api.github.com/repos/themoon-789/NE-Scan-Tools/commits/main`, `https://github.com/themoon-789/NE-Scan-Tools/releases`, `https://ipinfo.io/json`, `https://api.ipify.org` |
+
+ตรวจสอบความพร้อมใช้งานของเซิร์ฟเวอร์ฐานข้อมูลและ Update Servers ได้ตลอดเวลา:
+
+```sh
+python3 main-all-os/ne_sources.py --check
+```
 
 ### Optional Dependencies (เฉพาะเครื่องมือเสริมใน `extras/`)
 
@@ -193,8 +211,8 @@ pip install -r main-all-os/extras/siraspaces/requirements.txt
 ```text
 NE_Scan/
 ├── README.md          ← หน้าหลักนี้ (ภาพรวมและทางลัดทุก OS)
-├── docs/pictures/     ← ภาพกราฟิก SVG และภาพหน้าจอ PNG จาก Web UI จริง
-├── main-all-os/       ← โค้ดหลัก All-OS ครบชุด (CLI, Offline Web UI, `ne_toolkit/`, `ne_version.py`, DB, Cisco/SCP, Tests, Docs)
+├── docs/pictures/     ← ภาพกราฟิก SVG และภาพหน้าจอ PNG จากแอปจริง
+├── main-all-os/       ← โค้ดหลัก All-OS ครบชุด (CLI, Native Desktop App, `ne_toolkit/`, `ne_version.py`, DB, `ne_sources.py`, Cisco/SCP, Tests, Docs)
 ├── mac-os/            ← ตัวเปิดและสคริปต์ติดตั้งสำหรับ macOS (.command, install_mac.sh, update_mac.sh)
 ├── windows/           ← ตัวเปิดและสคริปต์ติดตั้งสำหรับ Windows 10/11 (.bat, .vbs, install_windows.ps1)
 ├── packaging/         ← สคริปต์สร้างตัวติดตั้งและแพ็กเกจ (macos/build_mac_app.py, windows/build_win_exe.py, homebrew/)

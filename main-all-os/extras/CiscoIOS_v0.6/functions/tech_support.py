@@ -45,7 +45,8 @@ def execute_tech_support(ip, hostname, remote_conn):
     safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
     safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
     safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
-    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
+    base_dir = shareCommon.resolve_writable_base(parentdir)
+    folder_path = f"{base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
     os.makedirs(folder_path, exist_ok=True)
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
@@ -126,7 +127,8 @@ def collect_tech_support():
     for t in threads: ### Waiting for all completed
         t.join()
     shareCommon.rprint([("↳ 📁 The result has been saved to: ", "italic dim")], newline=True)
-    messageText = f"  {shareCommon.parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip)"
+    base_dir = shareCommon.resolve_writable_base(parentdir)
+    messageText = f"  {base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip)"
     for char in messageText:
         shareCommon.rprint([(char, "italic green")], newline=False)
         sleep(0.005)

@@ -495,6 +495,8 @@ def generate_html_report(json_file, output_file=None):
     if not output_file:
         base = os.path.splitext(json_file)[0]
         output_file = out_path(f"{os.path.basename(base)}_report.html")
+    else:
+        output_file = out_path(output_file)
 
     if report_type == 'topology':
         try:
@@ -558,6 +560,9 @@ def generate_html_report(json_file, output_file=None):
         HTML_TEMPLATE,
     )
 
+    parent = os.path.dirname(output_file)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(output_file, 'w', encoding='utf-8') as f:
         f.write(html_out)
 

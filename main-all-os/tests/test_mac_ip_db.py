@@ -1,10 +1,12 @@
 """Mocked unit tests for mac_ip_db.py (100% function coverage)."""
 
 import json
+import ssl
 import unittest
 from unittest import mock
 
 import mac_ip_db as db
+import ne_sources
 from tests.helpers import FakeHTTPResponse, temp_cwd
 
 
@@ -71,6 +73,19 @@ class TestMacIpDb(unittest.TestCase):
             self.assertEqual(db.lookup_vendor("02:42:AC:11:00:02", db=custom), "Docker")
 
     def test_analyze_mac_search_and_update_cache(self):
+        self.assertEqual(db.DB_UPDATED, "2026-12")
+        self.assertEqual(db.IEEE_OUI_CSV_URL, ne_sources.IEEE_OUI_CSV_URL)
+        self.assertEqual(db.ONLINE_OUI_API_URL, ne_sources.ONLINE_OUI_API_URL)
+        self.assertEqual(list(db.OUI_DATABASE.keys()), sorted(db.OUI_DATABASE.keys()))
+        self.assertGreaterEqual(len(db.OUI_DATABASE), 2070)
+        self.assertEqual(db.lookup_vendor("AC:8B:A9:11:22:33"), "Ubiquiti")
+        self.assertEqual(db.lookup_vendor("94:E6:86:11:22:33"), "Espressif")
+        self.assertEqual(db.lookup_vendor("BC:D0:74:11:22:33"), "Apple")
+        self.assertEqual(db.lookup_vendor("98:FE:54:11:22:33"), "Raspberry Pi")
+        self.assertEqual(db.lookup_vendor("AC:71:2E:11:22:33"), "Fortinet")
+        self.assertEqual(db.lookup_vendor("E0:CB:BC:11:22:33"), "Cisco Meraki")
+        self.assertEqual(db.lookup_vendor("F4:1E:57:11:22:33"), "MikroTik")
+
         self.assertFalse(db.analyze_mac("bad")["valid"])
         info_uni = db.analyze_mac("0050.56ab.cdef")
         self.assertTrue(info_uni["valid"])
@@ -92,11 +107,15 @@ class TestMacIpDb(unittest.TestCase):
             "MA-L,BAD,SkipMe,Addr\n"
         ).encode("utf-8")
         with temp_cwd() as tmp, \
-             mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, csv_body)):
+             mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, csv_body)) as m_oui_open:
             target = str(tmp / "sub" / "oui_cache.json")
             count, path = db.update_oui_cache(cache_path=target)
             self.assertEqual(count, 2)
             self.assertEqual(path, target)
+            ctx_oui = m_oui_open.call_args.kwargs.get("context")
+            self.assertIsInstance(ctx_oui, ssl.SSLContext)
+            self.assertEqual(ctx_oui.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(ctx_oui.check_hostname)
 
             # Also verify default cache path updates in-memory cache
             default_target = str(tmp / "default_oui.json")
@@ -116,9 +135,13 @@ class TestMacIpDb(unittest.TestCase):
             temp_cache = str(tmp / "online_oui.json")
             with mock.patch.object(db, "OUI_CACHE_PATH", temp_cache):
                 db._OUI_CACHE_META = (None, None)
-                with mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b"Acme Network Corp")):
+                with mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b"Acme Network Corp")) as m_onl:
                     self.assertEqual(db.lookup_vendor_online("00:DE:AD:01:02:03"), "Acme Network Corp")
                     self.assertEqual(db.lookup_vendor("00:DE:AD:99:88:77"), "Acme Network Corp")
+                    ctx_onl = m_onl.call_args.kwargs.get("context")
+                    self.assertIsInstance(ctx_onl, ssl.SSLContext)
+                    self.assertEqual(ctx_onl.verify_mode, ssl.CERT_REQUIRED)
+                    self.assertTrue(ctx_onl.check_hostname)
                 with mock.patch("mac_ip_db.urllib.request.urlopen", return_value=FakeHTTPResponse(200, {}, b"Not Found")):
                     self.assertEqual(db.lookup_vendor_online("00:CA:FE:01:02:03"), "Unknown")
                 with mock.patch("mac_ip_db.urllib.request.urlopen", side_effect=OSError("offline")):
@@ -140,6 +163,8 @@ class TestMacIpDb(unittest.TestCase):
         self.assertEqual(db.classify_ip("3fff::1")["rfc"], "RFC 9637")
         self.assertEqual(db.classify_ip("fe80::1")["rfc"], "RFC 4291")
         self.assertEqual(db.classify_ip("2606:4700:4700::1111")["service"], "Cloudflare DNS (IPv6)")
+        self.assertEqual(db.classify_ip("2620:fe::fe")["service"], "Quad9 DNS (IPv6 Security)")
+        self.assertEqual(db.classify_ip("fd7a:115c:a1e0::1")["service"], "Tailscale IPv6 Mesh (ULA)")
 
         self.assertFalse(db.calculate_subnet("bad/cidr")["valid"])
         s26 = db.calculate_subnet("192.168.10.5/26")

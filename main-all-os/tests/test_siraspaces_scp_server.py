@@ -151,6 +151,26 @@ class TestSiraspacesSCPServer(unittest.TestCase):
         self.assertIn("KB", self.scp_mod.human_size(2048))
         self.assertIn("TB", self.scp_mod.human_size(1024 ** 4 * 2))
 
+    def test_resolve_runtime_dir_read_only_and_env(self):
+        with temp_cwd() as tmp:
+            with mock.patch.dict(os.environ, {"NE_SCAN_HOME": str(tmp / "home")}, clear=False):
+                self.assertEqual(self.scp_mod._resolve_runtime_dir(), (tmp / "home").resolve() / "data" / "scp_server")
+
+            with mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NE_SCAN_HOME", None)
+                with mock.patch.object(sys, "frozen", False, create=True), \
+                     mock.patch.object(self.scp_mod.os, "access", return_value=True):
+                    self.assertEqual(self.scp_mod._resolve_runtime_dir(), self.scp_mod.BASE_DIR)
+
+                import ne_paths
+                with mock.patch.object(sys, "frozen", True, create=True):
+                    self.assertEqual(self.scp_mod._resolve_runtime_dir(), Path(ne_paths.DATA_DIR) / "scp_server")
+
+                with mock.patch.object(sys, "frozen", True, create=True), \
+                     mock.patch.dict(sys.modules, {"ne_paths": None}):
+                    resolved = self.scp_mod._resolve_runtime_dir()
+                    self.assertTrue(str(resolved).endswith(os.path.join("NE_Scan", "data", "scp_server")))
+
     def test_scp_handler_send_receive_and_errors(self):
         with temp_cwd() as tmp:
             root = tmp / "scp_root"

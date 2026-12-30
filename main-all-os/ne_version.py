@@ -3,7 +3,7 @@
 
 import re
 
-__version__ = "2.7.0-beta.2026123002"
+__version__ = "2.7.0"
 APP_VERSION = __version__
 APP_NAME = "NE_Scan"
 

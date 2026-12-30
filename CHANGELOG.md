@@ -3,6 +3,31 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] — 2026-12-30
+
+### Added
+- **Strict TLS & Bundled CA Resolution** (`main-all-os/ne_tls.py`, `pyproject.toml`):
+  - Added `certifi>=2024.8.30` and `ne_tls.create_ssl_context()` (`CERT_REQUIRED`, `check_hostname=True`, `TLSv1.2+`) across App Update checks, OUI/database downloads, public IP lookups, and live server verification while preserving zero-dep CLI importability.
+  - Bundled `certifi/cacert.pem` across macOS, Windows, and Linux standalone builds via `packaging/common.py`.
+- **Centralized External Source Registry & Live Server Gate** (`main-all-os/ne_sources.py`):
+  - Consolidated all database upstream URLs (IEEE OUI, MacVendors, IANA IPv4/IPv6/Ports, CISA KEV, NVD), GitHub update endpoints, and public network intelligence endpoints with `--check` / `--allow-rate-limit` verification integrated into `scripts/verify_and_pack.py` and CI/Release workflows.
+- **Linux Standalone Packaging & Multi-Platform CI/Release** (`packaging/common.py`, `packaging/linux/build_linux_app.py`, `.github/workflows/{ci,release}.yml`):
+  - Added `packaging/common.py` unifying payload staging and PyInstaller flags across macOS, Windows, and Linux.
+  - Added standalone Linux PyInstaller tarball builder (`NE_Scan_v*-linux-x86_64.tar.gz`) and CI/Release build & E2E jobs for macOS, Windows, and Linux.
+- **Real-App Read-Only-CWD E2E Test Suite** (`main-all-os/tests/e2e_packaged_app.py`, `main-all-os/ne_desktop/e2e_probe.py`):
+  - Launches actual built executables with `cwd=/` (both with `NE_SCAN_HOME` and outside the repo with `NE_SCAN_HOME` unset), exercises all GUI tabs, Light/Dark themes, exporters, and loopback HTTPS positive/negative strict-TLS checks.
+- **Antigravity `/agy-customizations` & Theme Template** (`AGENTS.md`, `GEMINI.md`, `.agents/`):
+  - Installed workspace rules (`.agents/rules/ne-scan-standards.md`), skills (`ne-scan-maintenance`, `ne-scan-qa-security`, `ne-scan-release`), autonomous ship workflow (`.agents/workflows/autonomous-ship.md`), `skills.json`, autopilot plugin manifest, and installable 2027 Antigravity UI theme plugin template (`.agents/themes/ne-scan-2027/`).
+
+### Changed
+- **Read-Only CWD (`Errno 30`) Fix & Codebase Cleanup** (`main-all-os/ne_paths.py`, `network_mapper.py`, `report_generator.py`, `monitor.py`, `ne_desktop/`, `extras/`):
+  - Resolved all file writers, topology/report exporters, SQLite/caches, GUI open/save dialogs, `extras/siraspaces/scp_server.py`, and `extras/CiscoIOS_v0.6/` to writable user/app directories (`DATA_DIR`/`OUTPUT_DIR`), preventing `[Errno 30] Read-only file system` when launched from `/`.
+  - Removed stale runtime artifacts and consolidated shared packaging/TLS/path logic.
+- **December 2026 Reference Databases** (`mac_ip_db.py`, `vuln_scanner.py`, `port_scanner.py`, `ne_toolkit/mibs.py`):
+  - Updated OUI/IPv4/IPv6 datasets, 2025–2026 CVEs, modern infrastructure/DevOps/AI service ports, and MIB metadata (`2026-12`), and documented all authoritative sources in `README.md`, `main-all-os/docs/USER_GUIDE.md`, and `main-all-os/docs/UPDATE_GUIDE.md`.
+- **2027 Desktop UI Theme Redesign** (`main-all-os/ne_desktop/`):
+  - Redesigned Dark (**Obsidian Telemetry**) and Light (**Porcelain Precision**) themes with unified 2027 design tokens, cross-platform `ui_font()`/`mono_font()` stacks, and theme-aware custom painters across charts, radial gauges, severity badges, and topology canvas/exports.
+
 ## [2.7.0-beta.2026123002] — 2026-12-30
 
 ### Added

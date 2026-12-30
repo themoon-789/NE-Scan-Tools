@@ -6,7 +6,7 @@
 class NeScanTools < Formula
   desc "All-OS Pure-Python Network Security & Topology Toolkit"
   homepage "https://github.com/themoon-789/NE-Scan-Tools"
-  url "https://github.com/themoon-789/NE-Scan-Tools/archive/refs/tags/v2.6.0.tar.gz"
+  url "https://github.com/themoon-789/NE-Scan-Tools/archive/refs/tags/v2.7.0.tar.gz"
   sha256 "REPLACE_WITH_TARBALL_SHA256_FROM_RELEASE"
   license "MIT"
 

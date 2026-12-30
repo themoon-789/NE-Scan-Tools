@@ -1,13 +1,15 @@
 """Mocked unit tests for network_mapper.py (100% function coverage)."""
 
 import json
+import os
+import ssl
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
+import ne_paths
 import network_mapper as nm
-from tests.helpers import FakeCompletedProcess, FakeHTTPResponse, FakeSocket, REPO_ROOT, suppress_output, temp_cwd
+from tests.helpers import FakeCompletedProcess, FakeHTTPResponse, FakeSocket, suppress_output, temp_cwd
 
 
 class TestNetworkMapper(unittest.TestCase):
@@ -71,8 +73,11 @@ class TestNetworkMapper(unittest.TestCase):
         ipapi_payload = json.dumps({"status": "success", "query": "5.6.7.8", "isp": "TestISP", "city": "BKK", "country": "TH"}).encode()
         seen_urls = []
 
-        def fake_urlopen_https_only(req, timeout=None):
+        def fake_urlopen_https_only(req, timeout=None, context=None, **kwargs):
             seen_urls.append(req.full_url)
+            self.assertIsInstance(context, ssl.SSLContext)
+            self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+            self.assertTrue(context.check_hostname)
             if "ipify.org" in req.full_url:
                 return FakeHTTPResponse(200, body=b"9.9.9.9")
             raise OSError("fail")
@@ -87,7 +92,7 @@ class TestNetworkMapper(unittest.TestCase):
         # Opt-in allow_http=True -> ip-api.com fallback works
         seen_http_urls = []
 
-        def fake_urlopen_allow_http(req, timeout=None):
+        def fake_urlopen_allow_http(req, timeout=None, context=None, **kwargs):
             seen_http_urls.append(req.full_url)
             if "ip-api.com" in req.full_url:
                 return FakeHTTPResponse(200, body=ipapi_payload)
@@ -192,14 +197,16 @@ class TestNetworkMapper(unittest.TestCase):
         self.assertEqual(nm.classify_role({"ip": "192.168.1.60", "vendor": "Apple"})[0], "workstation")
         self.assertEqual(nm.classify_role({"ip": "192.168.1.70"})[0], "unknown")
 
-        # load_hosts_from_file using read-only workspace fixture data/hik.csv if present, plus JSONs in temp
-        hik_csv = REPO_ROOT / "data" / "hik.csv"
-        if hik_csv.exists():
-            hosts, _, existing = nm.load_hosts_from_file(str(hik_csv))
-            self.assertIsNone(existing)
-            self.assertTrue(len(hosts) > 0)
-
+        # load_hosts_from_file using temp CSV fixture + JSONs in temp
         with temp_cwd() as tmp:
+            sample_csv = tmp / "sample_scan.csv"
+            sample_csv.write_text(
+                "IP,MAC,Hostname,Vendor,OS\n192.168.1.10,00:50:56:11:22:33,cam1,Hikvision,Linux\n",
+                encoding="utf-8",
+            )
+            hosts, _, existing = nm.load_hosts_from_file(str(sample_csv))
+            self.assertIsNone(existing)
+            self.assertEqual(len(hosts), 1)
             with self.assertRaises(FileNotFoundError):
                 nm.load_hosts_from_file(str(tmp / "missing.json"))
             j1 = tmp / "list.json"
@@ -241,6 +248,19 @@ class TestNetworkMapper(unittest.TestCase):
             with mock.patch("builtins.input", return_value="1"):
                 picked = nm._pick_scan_file()
                 self.assertEqual(picked, "map.json")
+
+        # generate_html_map succeeds from read-only root CWD by routing bare filename through out_path
+        with temp_cwd() as tmp:
+            out_dir = tmp / "ro_out"
+            with mock.patch.object(ne_paths, "OUTPUT_DIR", str(out_dir)):
+                orig_cwd = os.getcwd()
+                try:
+                    os.chdir(os.path.abspath(os.sep))
+                    written_html = nm.generate_html_map(topo, "map_ro_cwd.html")
+                finally:
+                    os.chdir(orig_cwd)
+                self.assertEqual(os.path.dirname(written_html), str(out_dir))
+                self.assertTrue((out_dir / "map_ro_cwd.html").is_file())
 
         # scan_targets_for_map
         with mock.patch("network_mapper.get_local_network_info", return_value={"local_ip": "192.168.1.50", "local_mac": "AA:BB:CC:11:22:33", "gateway_ip": "192.168.1.1", "interface": "en0", "public_ip": None, "public_isp": None, "public_location": None}), \

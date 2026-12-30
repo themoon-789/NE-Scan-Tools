@@ -126,19 +126,38 @@ class TestBuildMacApp(unittest.TestCase):
             self.assertIn("--osx-bundle-identifier", cmd)
             self.assertIn("PySide6.QtWebEngineCore", cmd)
             self.assertIn("ne_desktop.main_window", cmd)
+            self.assertIn("ne_tls", cmd)
+            self.assertIn("ne_sources", cmd)
 
             # PyInstaller missing error
             with mock.patch("build_mac_app.importlib.util.find_spec", return_value=None):
                 with self.assertRaises(RuntimeError):
                     bma.build_pyinstaller_mac_app(str(src), output_app_path=app_out, include_icon=False)
 
-            # PyInstaller mocked success + codesign + overwrite existing app_out
-            def fake_pyinstaller_run(cmd_arg, **kw):
+            # PyInstaller mocked success + missing certifi failure + codesign
+            def fake_pyinstaller_no_cert(cmd_arg, **kw):
                 if "-m" in cmd_arg and "PyInstaller" in cmd_arg:
                     dist_idx = cmd_arg.index("--distpath") + 1
                     built = Path(cmd_arg[dist_idx]) / "NE_Scan.app" / "Contents" / "MacOS"
                     built.mkdir(parents=True, exist_ok=True)
                     (built / "NE_Scan").write_bytes(b"bin")
+                return FakeCompletedProcess(0)
+
+            with mock.patch("build_mac_app.importlib.util.find_spec", return_value=object()), \
+                 mock.patch("build_mac_app.subprocess.run", side_effect=fake_pyinstaller_no_cert):
+                with self.assertRaises(RuntimeError):
+                    bma.build_app_bundle(str(src), output_app_path=app_out, include_icon=False, mode="pyinstaller")
+
+            def fake_pyinstaller_run(cmd_arg, **kw):
+                if "-m" in cmd_arg and "PyInstaller" in cmd_arg:
+                    dist_idx = cmd_arg.index("--distpath") + 1
+                    app_built = Path(cmd_arg[dist_idx]) / "NE_Scan.app"
+                    built = app_built / "Contents" / "MacOS"
+                    built.mkdir(parents=True, exist_ok=True)
+                    (built / "NE_Scan").write_bytes(b"bin")
+                    cert_dir = app_built / "Contents" / "Frameworks" / "certifi"
+                    cert_dir.mkdir(parents=True, exist_ok=True)
+                    (cert_dir / "cacert.pem").write_text("DUMMY PEM", encoding="utf-8")
                 return FakeCompletedProcess(0)
 
             def fake_icns(_png, icns_dest):
@@ -153,6 +172,7 @@ class TestBuildMacApp(unittest.TestCase):
                 pyi_info = bma.build_app_bundle(str(src), output_app_path=app_out, include_icon=True, mode="pyinstaller")
             self.assertEqual(pyi_info["mode"], "pyinstaller")
             self.assertTrue(pyi_info["icon_built"])
+            self.assertTrue(pyi_info["certifi_ca"].endswith("cacert.pem"))
             self.assertTrue(os.path.isfile(os.path.join(app_out, "Contents", "Resources", "AppIcon.icns")))
 
             # DMG builder

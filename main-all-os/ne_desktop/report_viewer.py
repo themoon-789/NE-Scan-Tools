@@ -14,7 +14,6 @@ import os
 from typing import Any
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -30,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ne_desktop.theme import mono_font
 from ne_desktop.widgets import ResultsTableWidget
 from ne_desktop.workers import (
     clear_output_files,
@@ -87,7 +87,7 @@ class NativeReportViewerWidget(QWidget):
         self._selected_name = ""
 
         lay = QVBoxLayout(self)
-        lay.setSpacing(8)
+        lay.setSpacing(10)
 
         title = QLabel("📄 Native Report Viewer & Output Files")
         title.setObjectName("PageTitle")
@@ -136,7 +136,7 @@ class NativeReportViewerWidget(QWidget):
         self.table_widget = ResultsTableWidget("ตารางข้อมูลรายงาน")
         self.raw_view = QPlainTextEdit()
         self.raw_view.setReadOnly(True)
-        self.raw_view.setFont(QFont("Menlo", 11))
+        self.raw_view.setFont(mono_font(11))
         self.tabs.addTab(self.table_widget, "Structured Table")
         self.tabs.addTab(self.raw_view, "Raw Content")
         r_lay.addWidget(self.tabs, 1)
@@ -151,6 +151,10 @@ class NativeReportViewerWidget(QWidget):
         self.export_html_btn.clicked.connect(self.export_selected_html)
         self.delete_btn.clicked.connect(self.delete_selected_file)
         self.clear_btn.clicked.connect(self.clear_all_files)
+
+    def apply_theme(self, theme_name: str | None = None) -> None:
+        """อัปเดตสีความรุนแรงในตารางรายงานเมื่อสลับธีม"""
+        self.table_widget.refresh_theme(theme_name)
 
     def refresh_files(self) -> int:
         """โหลดรายการไฟล์ทั้งหมดใน OUTPUT_DIR"""

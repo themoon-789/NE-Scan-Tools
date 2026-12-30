@@ -42,13 +42,15 @@ if SCRIPT_DIR not in sys.path:
     sys.path.insert(0, SCRIPT_DIR)
 from ne_paths import out_path, find_inputs
 import mac_ip_db
+import ne_sources
+import ne_tls
 from ne_toolkit.net_utils import normalize_mac
 from ne_toolkit.tools_snmp import subnet_list, switch_port_mapper
 
 try:
     from ne_version import APP_VERSION
 except Exception:
-    APP_VERSION = "2.7.0-beta.2026123002"
+    APP_VERSION = "2.7.0"
 
 try:
     import network_scanner as ns
@@ -283,12 +285,15 @@ def get_public_ip_info(timeout=2.5, allow_http=False):
 
     def _fetch(url):
         req = urllib.request.Request(url, headers=headers)
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        kwargs = {"timeout": timeout}
+        if url.lower().startswith("https://"):
+            kwargs["context"] = ne_tls.create_ssl_context()
+        with urllib.request.urlopen(req, **kwargs) as resp:
             return resp.read().decode("utf-8", errors="ignore").strip()
 
     # 1. ipinfo.io (HTTPS JSON)
     try:
-        raw = _fetch("https://ipinfo.io/json")
+        raw = _fetch(ne_sources.IPINFO_JSON_URL)
         data = json.loads(raw)
         ip = str(data.get("ip", "")).strip()
         if _is_valid_public_ip(ip):
@@ -323,7 +328,7 @@ def get_public_ip_info(timeout=2.5, allow_http=False):
 
     # 3. api.ipify.org (HTTPS only)
     try:
-        ip = _fetch("https://api.ipify.org")
+        ip = _fetch(ne_sources.IPIFY_API_URL)
         if _is_valid_public_ip(ip):
             return {"ip": ip, "isp": None, "location": None, "source": "ipify.org"}
     except Exception:
@@ -2913,6 +2918,10 @@ def render_html_map_str(topo):
 
 def generate_html_map(topo, output_file):
     """สร้างไฟล์ Interactive HTML5/SVG Network Topology Map (Offline 100%)"""
+    output_file = out_path(output_file)
+    parent = os.path.dirname(output_file)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     html_out = render_html_map_str(topo)
     with open(output_file, "w", encoding="utf-8") as f:
         f.write(html_out)
@@ -2921,6 +2930,9 @@ def generate_html_map(topo, output_file):
 
 def export_topology_json(topo, filename):
     filename = out_path(filename)
+    parent = os.path.dirname(filename)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(filename, "w", encoding="utf-8") as f:
         json.dump(topo, f, indent=2, ensure_ascii=False)
     return filename
@@ -2994,6 +3006,9 @@ def enrich_topology_snmp(
 
 def export_mermaid_file(topo, filename):
     filename = out_path(filename)
+    parent = os.path.dirname(filename)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     content = generate_mermaid(topo)
     with open(filename, "w", encoding="utf-8") as f:
         f.write(content)
@@ -3140,8 +3155,8 @@ def interactive_menu():
                 _save_and_present(
                     topo,
                     html_path=out_path(f"{os.path.basename(base)}_map.html"),
-                    json_path=f"{base}_topology.json",
-                    mermaid_path=(f"{base}_map.mmd" if mmd_ans == "y" else None),
+                    json_path=f"{os.path.basename(base)}_topology.json",
+                    mermaid_path=(f"{os.path.basename(base)}_map.mmd" if mmd_ans == "y" else None),
                 )
             except Exception as e:
                 print(f"  {Colors.RED}❌ โหลดไฟล์ไม่สำเร็จ: {e}{Colors.RESET}")

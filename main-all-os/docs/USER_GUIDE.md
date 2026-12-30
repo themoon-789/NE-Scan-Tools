@@ -1,4 +1,4 @@
-# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.0-beta.2026123002)
+# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.0)
 
 > ⚠️ ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่ได้รับอนุญาตเป็นลายลักษณ์อักษรเท่านั้น
 > 🚀 ดูแผนพัฒนาเวอร์ชันถัดไปได้ที่ [ROADMAP_v3.md](ROADMAP_v3.md) · 🔄 วิธีอัปเดตแอปผ่าน Git/GitHub ดูที่ [UPDATE_GUIDE.md](UPDATE_GUIDE.md)
@@ -9,16 +9,16 @@
 
 - **macOS (ดับเบิลคลิกได้ทันที)**:
   - `NE_Scan_v<ver>.dmg` (จาก GitHub Releases) — ลาก `NE_Scan.app` (หรือ `NE_Scan BETA.app`) ลง `/Applications`
-  - `NE_Scan.app` — เปิด **Desktop Web UI** (Local-only `http://127.0.0.1:8765` พร้อม CSRF token, ใช้งาน Offline 100%)
+  - `NE_Scan.app` — เปิด **Standalone Native Desktop App** (`PySide6 / Qt 6`, ไม่มี HTTP Server, ไม่เปิด Browser, ใช้งาน Offline 100%)
   - `NE_Scan_Terminal.command` — เปิดเมนู **Terminal CLI** (`main.py`)
   - `./mac-os/install_mac.sh` — ติดตั้ง `NE_Scan.app` ลง `/Applications` และสร้างคำสั่ง `~/.local/bin/ne-scan`
   - `python3 packaging/macos/build_mac_app.py --dmg` — สร้างไฟล์ติดตั้ง `.dmg`
 - **Windows 10/11**:
-  - `NE_Scan_v<ver>.exe` (จาก GitHub Releases) — ดับเบิลคลิกเปิด Desktop Web UI (หรือรัน `--cli` ใน PowerShell)
-  - `windows/launch_windows.bat` — เลือกเปิด Desktop Web UI หรือ Terminal CLI
-  - `windows/launch_gui_windows.vbs` — เปิด Desktop Web UI โดยไม่เด้งหน้าต่าง CMD
+  - `NE_Scan_v<ver>.exe` (จาก GitHub Releases) — ดับเบิลคลิกเปิด Native Desktop App (หรือรัน `--cli` ใน PowerShell)
+  - `windows/launch_windows.bat` — เลือกเปิด Native Desktop App หรือ Terminal CLI
+  - `windows/launch_gui_windows.vbs` — เปิด Native Desktop App โดยไม่เด้งหน้าต่าง CMD
 - **Linux**:
-  - `./main-all-os/launchers/launch_linux.sh` — เปิด Desktop Web UI
+  - `./main-all-os/launchers/launch_linux.sh` — เปิด Native Desktop App
   - `./main-all-os/launchers/install_linux.sh` — ติดตั้ง shortcut ลงเมนู Applications
 
 > ดูวิธีสลับช่องรับอัปเดต `stable` / `beta` (`updater.py --channel beta`) และหมายเหตุไฟล์ unsigned ได้ที่ [UPDATE_GUIDE.md](UPDATE_GUIDE.md)
@@ -32,6 +32,8 @@ NE_Scan/
 ├── main.py                 ← จุดเริ่มต้น (เมนูรวมทุกเครื่องมือ)
 ├── *.py                    ← เครื่องมือแต่ละตัว (รันเดี่ยวได้)
 ├── mac_ip_db.py            ← ฐานข้อมูลกลาง MAC/OUI & IP/CIDR
+├── ne_sources.py           ← ทะเบียนแหล่งฐานข้อมูล, Update Servers & Live Reachability Checker
+├── ne_tls.py               ← Strict TLS / CA Bundle (certifi + SSL_CERT_FILE)
 ├── lookup_tool.py          ← เครื่องมือค้นหา IP/CIDR/MAC/Vendor & อัปเดต OUI
 ├── ne_paths.py             ← ตัวจัดการ path ของ input/output
 ├── data/                   ← วางไฟล์ input (CSV/JSON) และ oui_cache.json ที่นี่
@@ -219,7 +221,29 @@ copy scp://cisco@<server-ip>/image.bin flash:
 
 ---
 
-## 7. การทดสอบ
+## 7. Database Sources & Reference Registry (December 2026)
+
+ฐานข้อมูลทั้งหมดใน NE_Scan อัปเดตล่าสุดเมื่อ **December 2026 (`2026-12`)** และรวมศูนย์ URL แหล่งข้อมูลไว้ใน `main-all-os/ne_sources.py`:
+
+| Dataset / Module | อัปเดตล่าสุด | Upstream Reference Sources |
+|---|---|---|
+| **MAC / OUI & IP Intelligence** (`mac_ip_db.py`) | `2026-12` (2,070 OUIs / 69 vendors, 23 RFC ranges, 46 service ranges) | `https://standards-oui.ieee.org/oui/oui.csv` · `https://api.macvendors.com/{mac}` · `https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv` · `https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv` |
+| **Vulnerability & CVE Signatures** (`vuln_scanner.py`) | `2026-12` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` · `https://nvd.nist.gov/vuln/detail/` |
+| **Service & Port Registry** (`port_scanner.py`) | `2026-12` (415 service ports) | `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv` |
+| **Offline SNMP MIB Database** (`ne_toolkit/mibs.py`) | `2026-12` (20 modules / 318 OIDs) | IETF RFC MIB-II / IF-MIB / IP-MIB / BRIDGE-MIB / Cisco Enterprise MIBs |
+| **App Update & Public IP Intel** (`updater.py`, `network_mapper.py`) | Live HTTPS (Strict TLS) | `https://api.github.com/repos/themoon-789/NE-Scan-Tools/releases?per_page=5` · `https://api.github.com/repos/themoon-789/NE-Scan-Tools/commits/main` · `https://github.com/themoon-789/NE-Scan-Tools/releases` · `https://ipinfo.io/json` · `https://api.ipify.org` |
+
+### ตรวจสอบความพร้อมใช้งานของเซิร์ฟเวอร์ฐานข้อมูลและ Update Servers
+
+```bash
+python3 main-all-os/ne_sources.py --check
+python3 main-all-os/ne_sources.py --check --category database
+python3 main-all-os/ne_sources.py --check --allow-rate-limit --json
+```
+
+---
+
+## 8. การทดสอบ
 
 ```bash
 python3 -m unittest discover -s tests -p "test_*.py" -v   # 110 tests
@@ -229,12 +253,12 @@ python3 tests/verify_coverage.py                          # ตรวจว่�
 
 ---
 
-## 8. ความปลอดภัยของไฟล์
+## 9. ความปลอดภัยของไฟล์
 
 ไฟล์เหล่านี้ถูก `.gitignore` กันไว้ไม่ให้ commit: `credential.json`, `*.pem`, `*.log`, `logs/`, `*.json`, `*.csv` และ `*.zip`
 ห้ามแชร์ `credential.json` หรือ `server_host_key.pem` ให้คนอื่น
 
-## 9. แก้ปัญหาเบื้องต้น
+## 10. แก้ปัญหาเบื้องต้น
 
 | อาการ | วิธีแก้ |
 |---|---|

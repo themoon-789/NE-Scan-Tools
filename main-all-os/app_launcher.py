@@ -20,6 +20,7 @@ import mac_ip_db
 import main as ne_main
 import ne_paths
 import ne_scan_desktop
+import ne_tls
 import ne_version
 
 
@@ -32,13 +33,32 @@ def _run_bundled_module(module_relpath, extra_args=None):
         or module_relpath.startswith(("/", "\\"))
     ):
         raise ValueError(f"Unsafe module path: {module_relpath}")
-    real_base = os.path.realpath(ne_paths.get_bundle_dir())
-    real_target = os.path.realpath(os.path.join(real_base, module_relpath))
+    abs_base = os.path.abspath(ne_paths.get_bundle_dir())
+    abs_target = os.path.abspath(os.path.join(abs_base, module_relpath))
     try:
-        common = os.path.commonpath([real_base, real_target])
+        if os.path.commonpath([abs_base, abs_target]) != abs_base or abs_target == abs_base:
+            raise ValueError(f"Unsafe module path: {module_relpath}")
     except ValueError as exc:
         raise ValueError(f"Unsafe module path: {module_relpath}") from exc
-    if common != real_base or real_target == real_base:
+
+    real_base = os.path.realpath(abs_base)
+    allowed_roots = [real_base]
+    contents_dir = os.path.dirname(real_base)
+    if os.path.basename(real_base) == "Frameworks" and os.path.basename(contents_dir) == "Contents":
+        res_dir = os.path.realpath(os.path.join(contents_dir, "Resources"))
+        if os.path.isdir(res_dir):
+            allowed_roots.append(res_dir)
+
+    real_target = os.path.realpath(abs_target)
+    in_allowed_root = False
+    for root in allowed_roots:
+        try:
+            if os.path.commonpath([root, real_target]) == root and real_target != root:
+                in_allowed_root = True
+                break
+        except ValueError:
+            continue
+    if not in_allowed_root:
         raise ValueError(f"Unsafe module path: {module_relpath}")
     if not os.path.isfile(real_target):
         raise FileNotFoundError(f"Bundled script not found: {module_relpath}")
@@ -54,6 +74,7 @@ def _run_bundled_module(module_relpath, extra_args=None):
 
 
 def main(argv=None):
+    ne_tls.configure_process_ssl_env()
     raw_argv = list(sys.argv[1:] if argv is None else argv)
     if len(raw_argv) >= 2 and raw_argv[0] == "--run-module":
         _run_bundled_module(raw_argv[1], raw_argv[2:])

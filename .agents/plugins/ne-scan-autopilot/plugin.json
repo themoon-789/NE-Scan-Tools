@@ -1,0 +1,12 @@
+{
+  "name": "ne-scan-autopilot",
+  "description": "NE_Scan autonomous maintenance, strict-TLS & read-only-CWD QA/security, and multi-platform release autopilot.",
+  "author": {
+    "name": "themoon-789"
+  },
+  "homepage": "https://github.com/themoon-789/NE-Scan-Tools",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/themoon-789/NE-Scan-Tools"
+  }
+}

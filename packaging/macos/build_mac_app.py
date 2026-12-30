@@ -39,108 +39,22 @@ if DEFAULT_CORE_DIR not in sys.path:
 import mac_ip_db  # noqa: E402
 import ne_version  # noqa: E402
 
-ROOT_PAYLOAD_FILES = [
-    "app_launcher.py",
-    "ne_scan_desktop.py",
-    "main.py",
-    "ne_paths.py",
-    "ne_version.py",
-    "mac_ip_db.py",
-    "lookup_tool.py",
-    "updater.py",
-    "network_scanner.py",
-    "port_scanner.py",
-    "vuln_scanner.py",
-    "net_device_audit.py",
-    "windows_audit.py",
-    "security_monitor.py",
-    "monitor.py",
-    "report_generator.py",
-    "bcast_simple.py",
-    "broadcast_monitor.py",
-    "network_mapper.py",
-    "toolkit_cli.py",
-    "README.md",
-    "LICENSE",
-]
+pkg_common = sys.modules.get("ne_packaging_common")
+if pkg_common is None:
+    _common_spec = importlib.util.spec_from_file_location(
+        "ne_packaging_common", os.path.join(REPO_ROOT, "packaging", "common.py")
+    )
+    pkg_common = importlib.util.module_from_spec(_common_spec)
+    sys.modules["ne_packaging_common"] = pkg_common
+    _common_spec.loader.exec_module(pkg_common)
 
-CORE_ROOT_MODULES = [
-    os.path.splitext(f)[0] for f in ROOT_PAYLOAD_FILES if f.endswith(".py")
-]
-
-TOOLKIT_SUBMODULES = [
-    "ne_toolkit",
-    "ne_toolkit.models",
-    "ne_toolkit.db",
-    "ne_toolkit.mibs",
-    "ne_toolkit.snmp",
-    "ne_toolkit.dns_whois",
-    "ne_toolkit.tftp",
-    "ne_toolkit.syslog",
-    "ne_toolkit.netflow",
-    "ne_toolkit.net_utils",
-    "ne_toolkit.tools_snmp",
-    "ne_toolkit.tools_ipam_dns",
-    "ne_toolkit.tools_ops",
-]
-
-DESKTOP_SUBMODULES = [
-    "ne_desktop",
-    "ne_desktop.theme",
-    "ne_desktop.workers",
-    "ne_desktop.widgets",
-    "ne_desktop.topology_view",
-    "ne_desktop.report_viewer",
-    "ne_desktop.toolkit_tabs",
-    "ne_desktop.main_window",
-]
-
-QT_HIDDEN_IMPORTS = [
-    "PySide6.QtCore",
-    "PySide6.QtGui",
-    "PySide6.QtWidgets",
-    "PySide6.QtSvg",
-]
-
-QT_EXCLUDES = [
-    "PySide6.QtWebEngineCore",
-    "PySide6.QtWebEngineWidgets",
-    "PySide6.QtWebEngineQuick",
-    "PySide6.QtQuick",
-    "PySide6.QtQml",
-    "PySide6.Qt3DCore",
-    "PySide6.Qt3DRender",
-    "PySide6.QtMultimedia",
-    "PySide6.QtPdf",
-    "PySide6.QtSql",
-    "PySide6.QtCharts",
-    "PySide6.QtDataVisualization",
-    "PySide6.QtSensors",
-    "PySide6.QtBluetooth",
-    "PySide6.QtPositioning",
-    "PySide6.QtLocation",
-    "PySide6.QtNfc",
-    "PySide6.QtRemoteObjects",
-    "PySide6.QtScxml",
-    "PySide6.QtStateMachine",
-    "PySide6.QtTextToSpeech",
-    "PySide6.QtWebSockets",
-    "PySide6.QtXml",
-    "PySide6.QtDesigner",
-    "PySide6.QtHelp",
-    "PySide6.QtTest",
-]
-
-IGNORE_NAMES = (
-    "__pycache__", "*.pyc", ".DS_Store",
-    "credential.json", "remoteServer.json", "devices_ip.txt",
-    "deploy_commands.txt", "oui_cache.json", "monitor_baseline.json",
-    "gui_launch.log", "gui_server.state",
-    "*.pem", "*.key", "*.p12", "*.pfx",
-    "*.log", "*.csv", "*.state", "*.tmp", "*.bak",
-    "*.db", "*.sqlite", "*.sqlite-*",
-    "logs", "session-logs", "baseline",
-)
+ROOT_PAYLOAD_FILES = pkg_common.ROOT_PAYLOAD_FILES
+CORE_ROOT_MODULES = pkg_common.CORE_ROOT_MODULES
+TOOLKIT_SUBMODULES = pkg_common.TOOLKIT_SUBMODULES
+DESKTOP_SUBMODULES = pkg_common.DESKTOP_SUBMODULES
+QT_HIDDEN_IMPORTS = pkg_common.QT_HIDDEN_IMPORTS
+QT_EXCLUDES = pkg_common.QT_EXCLUDES
+IGNORE_NAMES = pkg_common.IGNORE_NAMES
 
 
 def _png_chunk(tag, data):
@@ -348,24 +262,7 @@ exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@"
 
 def copy_app_payload(src_root, dest_dir):
     """คัดลอกโค้ดและไฟล์จำเป็นแบบ sanitized (กรอง secrets/db/logs ออก)"""
-    if os.path.exists(dest_dir):
-        shutil.rmtree(dest_dir)
-    os.makedirs(dest_dir, exist_ok=True)
-
-    for fname in ROOT_PAYLOAD_FILES:
-        src_file = os.path.join(src_root, fname)
-        if os.path.isfile(src_file):
-            shutil.copy2(src_file, os.path.join(dest_dir, fname))
-
-    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
-        src_folder = os.path.join(src_root, folder)
-        if os.path.isdir(src_folder):
-            shutil.copytree(
-                src_folder,
-                os.path.join(dest_dir, folder),
-                ignore=shutil.ignore_patterns(*IGNORE_NAMES),
-            )
-    return dest_dir
+    return pkg_common.stage_clean_payload(src_root, dest_dir)
 
 
 def build_pyinstaller_mac_command(
@@ -395,34 +292,11 @@ def build_pyinstaller_mac_command(
         work_dir,
         "--specpath",
         spec_dir,
-        "--paths",
-        stage_dir,
     ]
     if icon_path:
         cmd.extend(["--icon", icon_path])
 
-    for mod_name in CORE_ROOT_MODULES:
-        cmd.extend(["--hidden-import", mod_name])
-        py_file = os.path.join(stage_dir, f"{mod_name}.py")
-        if os.path.isfile(py_file):
-            cmd.extend(["--add-data", f"{py_file}{os.pathsep}."])
-
-    for sub_mod in TOOLKIT_SUBMODULES + DESKTOP_SUBMODULES + QT_HIDDEN_IMPORTS:
-        cmd.extend(["--hidden-import", sub_mod])
-
-    for exc_mod in QT_EXCLUDES:
-        cmd.extend(["--exclude-module", exc_mod])
-
-    for doc_file in ("README.md", "LICENSE"):
-        doc_path = os.path.join(stage_dir, doc_file)
-        if os.path.isfile(doc_path):
-            cmd.extend(["--add-data", f"{doc_path}{os.pathsep}."])
-
-    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
-        folder_path = os.path.join(stage_dir, folder)
-        if os.path.isdir(folder_path):
-            cmd.extend(["--add-data", f"{folder_path}{os.pathsep}{folder}"])
-
+    cmd.extend(pkg_common.pyinstaller_common_flags(stage_dir))
     cmd.append(entrypoint)
     return cmd
 
@@ -474,11 +348,18 @@ def build_pyinstaller_mac_app(src_root=None, output_app_path=None, include_icon=
         if icns_tmp and os.path.isfile(icns_tmp):
             shutil.copy2(icns_tmp, os.path.join(res_dir, "AppIcon.icns"))
 
+    certifi_ca = pkg_common.verify_bundled_certifi(app_path)
+
     codesign = shutil.which("codesign")
     if codesign:
         subprocess.run([codesign, "--force", "--deep", "-s", "-", app_path], capture_output=True, text=True)
 
-    return {"app_path": app_path, "icon_built": icon_ok, "mode": "pyinstaller"}
+    return {
+        "app_path": app_path,
+        "icon_built": icon_ok,
+        "mode": "pyinstaller",
+        "certifi_ca": certifi_ca,
+    }
 
 
 def build_app_bundle(src_root=None, output_app_path=None, include_icon=True, mode="auto"):

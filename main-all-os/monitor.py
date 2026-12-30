@@ -215,10 +215,10 @@ def scan_network(subnet_str, max_workers=150):
 
 
 def _resolve_baseline_path(filename="monitor_baseline.json"):
-    """ใช้ DATA_DIR เมื่อใช้ชื่อไฟล์เริ่มต้นเพื่อเลี่ยงการเขียนลง cwd ที่อาจเป็น read-only"""
-    if filename == "monitor_baseline.json":
+    """ใช้ DATA_DIR สำหรับชื่อไฟล์ที่ไม่ได้ระบุโฟลเดอร์ เพื่อเลี่ยงการเขียนลง cwd ที่อาจเป็น read-only"""
+    if not filename or (not os.path.isabs(filename) and not os.path.dirname(filename)):
         os.makedirs(DATA_DIR, exist_ok=True)
-        return os.path.join(DATA_DIR, "monitor_baseline.json")
+        return os.path.join(DATA_DIR, filename or "monitor_baseline.json")
     return filename
 
 
@@ -245,6 +245,9 @@ def _detect_local_ip():
 def save_baseline(baseline, filename="monitor_baseline.json"):
     """บันทึก baseline"""
     path = _resolve_baseline_path(filename)
+    parent = os.path.dirname(path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(baseline, f, indent=2, ensure_ascii=False)
 

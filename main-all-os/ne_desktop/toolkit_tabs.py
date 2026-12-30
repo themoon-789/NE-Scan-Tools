@@ -11,7 +11,6 @@ from __future__ import annotations
 from typing import Any, Callable
 
 from PySide6.QtCore import QThreadPool
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -29,6 +28,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ne_desktop.theme import mono_font
 from ne_desktop.widgets import LineChartWidget, RadialGaugeWidget, ResultsTableWidget
 from ne_desktop.workers import FunctionWorker, run_toolkit_action
 
@@ -74,12 +74,13 @@ def _text(placeholder: str = "") -> QPlainTextEdit:
     w.setPlaceholderText(placeholder)
     w.setMinimumHeight(74)
     w.setMaximumHeight(120)
-    w.setFont(QFont("Menlo", 11))
+    w.setFont(mono_font(11))
     return w
 
 
 def _build_form(fields: list[tuple[str, QWidget]]) -> QWidget:
     wrap = QWidget()
+    wrap.setObjectName("TransparentWrap")
     form = QFormLayout(wrap)
     form.setContentsMargins(0, 4, 0, 4)
     for label, widget in fields:
@@ -108,7 +109,7 @@ class ToolkitDomainWidget(QWidget):
         self._active_workers: list[FunctionWorker] = []
 
         lay = QVBoxLayout(self)
-        lay.setSpacing(8)
+        lay.setSpacing(10)
 
         lbl_t = QLabel(title)
         lbl_t.setObjectName("PageTitle")
@@ -120,6 +121,8 @@ class ToolkitDomainWidget(QWidget):
         card = QFrame()
         card.setObjectName("Card")
         c_lay = QVBoxLayout(card)
+        c_lay.setContentsMargins(14, 12, 14, 12)
+        c_lay.setSpacing(8)
 
         top = QHBoxLayout()
         self.action_combo = QComboBox()
@@ -155,7 +158,7 @@ class ToolkitDomainWidget(QWidget):
         self.extra_text = QPlainTextEdit()
         self.extra_text.setReadOnly(True)
         self.extra_text.setMaximumHeight(130)
-        self.extra_text.setFont(QFont("Menlo", 11))
+        self.extra_text.setFont(mono_font(11))
         self.extra_text.setVisible(False)
         lay.addWidget(self.extra_text)
 
@@ -164,6 +167,12 @@ class ToolkitDomainWidget(QWidget):
 
         self.action_combo.currentIndexChanged.connect(self.form_stack.setCurrentIndex)
         self.run_btn.clicked.connect(self.execute_current)
+
+    def apply_theme(self, theme_name: str | None = None) -> None:
+        """อัปเดตกราฟ เกจ และสีความรุนแรงในตารางเมื่อสลับธีม"""
+        self.gauge.update()
+        self.chart.update()
+        self.table.refresh_theme(theme_name)
 
     def current_action(self) -> str:
         return self._action_ids[self.action_combo.currentIndex()]

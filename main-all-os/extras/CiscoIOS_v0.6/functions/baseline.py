@@ -64,7 +64,8 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
     safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
     safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
     safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
-    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
+    base_dir = shareCommon.resolve_writable_base(parentdir)
+    folder_path = f"{base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
     os.makedirs(folder_path, exist_ok=True)
     if split_files:
         split_files_path = f"{folder_path}{filename}-splitfiles{shareCommon.os_slash}"
@@ -384,7 +385,8 @@ def collect_baseline(task=None, filename_summon="", write_mem=True):
         live.update(render_grouped_tables(threads))
 
     shareCommon.rprint([("↳ 📁 The result has been saved to: ", "italic dim")], newline=True)
-    messageText = f"  {shareCommon.parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip){shareCommon.os_slash}{full_filename}"
+    base_dir = shareCommon.resolve_writable_base(parentdir)
+    messageText = f"  {base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip){shareCommon.os_slash}{full_filename}"
     
     for char in messageText:
         shareCommon.rprint([(char, "italic green")], newline=False)

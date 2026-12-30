@@ -1,10 +1,12 @@
 """Mocked unit tests for report_generator.py (100% function coverage)."""
 
 import json
+import os
 import sys
 import unittest
 from unittest import mock
 
+import ne_paths
 import report_generator as rg
 from tests.helpers import suppress_output, temp_cwd
 
@@ -112,6 +114,21 @@ class TestReportGenerator(unittest.TestCase):
         # Empty dir interactive main
         with temp_cwd(), mock.patch.object(sys, "argv", ["report_generator.py"]), suppress_output():
             rg.main()
+
+        # Bare output_file from read-only root CWD routes through out_path into OUTPUT_DIR
+        with temp_cwd() as tmp, suppress_output():
+            src_j = tmp / "net_ro.json"
+            src_j.write_text(json.dumps([{"ip": "192.168.1.5", "mac": "AA:BB:CC:11:22:33"}]), encoding="utf-8")
+            out_dir = tmp / "ro_out"
+            with mock.patch.object(ne_paths, "OUTPUT_DIR", str(out_dir)):
+                orig_cwd = os.getcwd()
+                try:
+                    os.chdir(os.path.abspath(os.sep))
+                    written = rg.generate_html_report(str(src_j), "bare_report.html")
+                finally:
+                    os.chdir(orig_cwd)
+                self.assertEqual(written, os.path.join(str(out_dir), "bare_report.html"))
+                self.assertTrue((out_dir / "bare_report.html").is_file())
 
     def test_xss_escaping_csp_and_offline_template(self):
         payload = '<script>alert("xss")</script>'

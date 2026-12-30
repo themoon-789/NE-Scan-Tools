@@ -31,9 +31,28 @@ except ImportError:
 
 # =========== Configuration ===========
 BASE_DIR = Path(__file__).resolve().parent
+
+
+def _resolve_runtime_dir() -> Path:
+    """Resolve writable runtime directory for SCP root, host key, and log files."""
+    custom_home = os.environ.get("NE_SCAN_HOME", "").strip()
+    if custom_home:
+        return Path(custom_home).resolve() / "data" / "scp_server"
+    if not getattr(sys, "frozen", False) and os.access(BASE_DIR, os.W_OK):
+        return BASE_DIR
+    try:
+        import ne_paths
+
+        return Path(ne_paths.DATA_DIR) / "scp_server"
+    except Exception:
+        return Path.home() / "Documents" / "NE_Scan" / "data" / "scp_server"
+
+
+_RUNTIME_DIR = _resolve_runtime_dir()
+_DEFAULT_FILES_DIR = _RUNTIME_DIR / "files" if _RUNTIME_DIR != BASE_DIR else (BASE_DIR / "files")
 SERVER_HOST = '0.0.0.0'
 SERVER_PORT = int(os.environ.get("SIRASPACES_PORT", "22"))
-SERVER_PATH = os.environ.get("SIRASPACES_ROOT", str(BASE_DIR / "files"))
+SERVER_PATH = os.environ.get("SIRASPACES_ROOT", str(_DEFAULT_FILES_DIR))
 MAX_FILE_SIZE = int(os.environ.get("SIRASPACES_MAX_FILE_SIZE", str(2 * 1024 * 1024 * 1024)))
 
 USERNAME = os.environ.get("SIRASPACES_USER", "cisco")
@@ -42,9 +61,9 @@ _PASSWORD_AUTO_GENERATED = not bool(_ENV_PASSWORD)
 PASSWORD = _ENV_PASSWORD if _ENV_PASSWORD else secrets.token_urlsafe(16)
 _AUTO_PASSWORD_VALUE = PASSWORD if _PASSWORD_AUTO_GENERATED else None
 _AUTO_PASSWORD_PRINTED = False
-HOST_KEY_PATH = str(BASE_DIR / "server_host_key.pem")
+HOST_KEY_PATH = str(_RUNTIME_DIR / "server_host_key.pem")
 
-LOG_FILE = str(BASE_DIR / "cisco_scp_sftp_server.log")
+LOG_FILE = str(_RUNTIME_DIR / "cisco_scp_sftp_server.log")
 LOG_LEVEL = logging.INFO
 # ====================================
 

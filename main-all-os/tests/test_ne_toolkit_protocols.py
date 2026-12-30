@@ -414,6 +414,10 @@ class TestSnmpAndMibs(unittest.TestCase):
         self.assertIn("IF-MIB", db.infer_modules_for_oids(["1.3.6.1.2.1.2.2.1.1.1"]))
         self.assertGreater(len(mibs.search_mibs("ifInOctets", mib_name="IF-MIB")), 0)
         self.assertGreater(len(db.search("1.3.6.1.2.1.1", syntax="DisplayString", access="read-only")), 0)
+        mib_stats = mibs.get_mib_stats()
+        self.assertEqual(mib_stats["mib_db_updated"], "2026-12")
+        self.assertEqual(mib_stats["module_count"], 20)
+        self.assertEqual(mib_stats["node_count"], 318)
 
 
 class TestDnsWhoisTftpSyslogNetflow(unittest.TestCase):

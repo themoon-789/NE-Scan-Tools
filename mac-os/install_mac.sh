@@ -18,6 +18,11 @@ if [ -z "$PYTHON" ]; then
   exit 1
 fi
 
+if ! "$PYTHON" -c "import PySide6, certifi" >/dev/null 2>&1; then
+  echo "📦 กำลังติดตั้ง PySide6 และ certifi..."
+  "$PYTHON" -m pip install --upgrade "PySide6>=6.7" "certifi>=2024.8.30" || true
+fi
+
 echo "🔨 กำลังสร้าง mac-os/NE_Scan.app..."
 "$PYTHON" "$REPO_DIR/packaging/macos/build_mac_app.py"
 

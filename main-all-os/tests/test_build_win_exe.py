@@ -76,6 +76,8 @@ class TestBuildWinExe(unittest.TestCase):
             self.assertIn("ne_scan_desktop", cmd)
             self.assertIn("ne_desktop.main_window", cmd)
             self.assertIn("PySide6.QtWebEngineCore", cmd)
+            self.assertIn("ne_tls", cmd)
+            self.assertIn("ne_sources", cmd)
 
     def test_build_windows_exe_and_main(self):
         with temp_cwd() as tmp:
@@ -89,7 +91,8 @@ class TestBuildWinExe(unittest.TestCase):
 
             with mock.patch("build_win_exe.importlib.util.find_spec", return_value=object()), \
                  mock.patch("build_win_exe._generate_png_icon", side_effect=fake_write_png), \
-                 mock.patch("build_win_exe.subprocess.run", return_value=FakeCompletedProcess(0)) as m_run:
+                 mock.patch("build_win_exe.subprocess.run", return_value=FakeCompletedProcess(0)) as m_run, \
+                 mock.patch("build_win_exe.pkg_common.verify_bundled_certifi", return_value="certifi/cacert.pem") as m_cert:
                 res = bwe.build_windows_exe(
                     core_dir=str(REPO_ROOT),
                     dist_dir=str(tmp / "out"),
@@ -98,7 +101,9 @@ class TestBuildWinExe(unittest.TestCase):
                 )
                 self.assertEqual(res["app_name"], "NE_Scan BETA")
                 self.assertTrue(res["exe_path"].endswith("NE_Scan_v2.7.0-beta.2026123001.exe"))
+                self.assertEqual(res["certifi_ca"], "certifi/cacert.pem")
                 m_run.assert_called_once()
+                m_cert.assert_called_once_with(res["exe_path"])
 
             with mock.patch("build_win_exe.build_windows_exe", return_value={
                 "exe_path": str(tmp / "NE_Scan_v2.7.0.exe"),

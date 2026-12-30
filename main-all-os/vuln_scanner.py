@@ -20,6 +20,8 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
+import ne_sources
+import ne_tls
 from ne_version import APP_VERSION, format_version_banner
 import csv
 import socket
@@ -197,6 +199,8 @@ DEFAULT_CREDS = {
 }
 
 # ─── Known CVE Database (ตาม Service/Version) ─────────────────────
+CVE_DB_UPDATED = "2026-12"
+
 KNOWN_CVES = {
     "hikvision": [
         {
@@ -266,6 +270,30 @@ KNOWN_CVES = {
     ],
     "cisco": [
         {
+            "cve": "CVE-2025-20281",
+            "severity": Severity.CRITICAL,
+            "description": "Cisco ISE Unauthenticated RCE via ERS/OpenAPI",
+            "affected": "Cisco ISE 3.3 / 3.4 (unpatched)",
+            "check_type": "banner_match",
+            "pattern": r"Cisco ISE|Identity Services Engine",
+        },
+        {
+            "cve": "CVE-2025-20352",
+            "severity": Severity.HIGH,
+            "description": "Cisco IOS/IOS XE SNMP Subsystem RCE & DoS (CISA KEV)",
+            "affected": "Cisco IOS & IOS XE with SNMP exposed",
+            "check_type": "banner_match",
+            "pattern": r"IOS-XE|Cisco IOS|cisco-IOS",
+        },
+        {
+            "cve": "CVE-2025-20362",
+            "severity": Severity.HIGH,
+            "description": "Cisco ASA/FTD WebVPN Missing Authorization (CISA KEV)",
+            "affected": "Cisco Secure Firewall ASA / FTD (verify patch)",
+            "check_type": "banner_match",
+            "pattern": r"Cisco ASA|Adaptive Security Appliance|Cisco FTD|WebVPN",
+        },
+        {
             "cve": "CVE-2023-20198",
             "severity": Severity.CRITICAL,
             "description": "Cisco IOS XE Web UI Privilege Escalation",
@@ -285,6 +313,38 @@ KNOWN_CVES = {
     ],
     "fortinet": [
         {
+            "cve": "CVE-2025-25249",
+            "severity": Severity.CRITICAL,
+            "description": "FortiOS / FortiSwitchManager cw_acd Heap Overflow RCE (CISA KEV)",
+            "affected": "FortiOS 7.0–7.6 (verify fixed build)",
+            "check_type": "banner_match",
+            "pattern": r"FortiOS|FortiGate|FortiSwitchManager",
+        },
+        {
+            "cve": "CVE-2025-24472",
+            "severity": Severity.CRITICAL,
+            "description": "FortiOS / FortiProxy CSF Proxy Authentication Bypass (CISA KEV)",
+            "affected": "FortiOS 7.0.0–7.0.16 / FortiProxy 7.0–7.2",
+            "check_type": "banner_match",
+            "pattern": r"FortiOS|FortiGate|FortiProxy",
+        },
+        {
+            "cve": "CVE-2025-32756",
+            "severity": Severity.CRITICAL,
+            "description": "Fortinet Stack-Based Buffer Overflow RCE (CISA KEV)",
+            "affected": "FortiVoice / FortiMail / FortiRecorder / FortiCamera",
+            "check_type": "banner_match",
+            "pattern": r"FortiVoice|FortiMail|FortiRecorder|FortiCamera",
+        },
+        {
+            "cve": "CVE-2024-55591",
+            "severity": Severity.CRITICAL,
+            "description": "FortiOS / FortiProxy Node.js WebSocket Auth Bypass (CISA KEV)",
+            "affected": "FortiOS 7.0.0–7.0.16 / FortiProxy 7.0–7.2",
+            "check_type": "banner_match",
+            "pattern": r"FortiOS|FortiGate|FortiProxy",
+        },
+        {
             "cve": "CVE-2024-21762",
             "severity": Severity.CRITICAL,
             "description": "FortiOS SSL VPN Out-of-Bounds Write (verify patch level)",
@@ -293,7 +353,94 @@ KNOWN_CVES = {
             "pattern": r"FortiOS|FortiGate",
         },
     ],
+    "paloalto": [
+        {
+            "cve": "CVE-2026-0265",
+            "severity": Severity.HIGH,
+            "description": "PAN-OS Cloud Authentication Service (CAS) Auth Bypass",
+            "affected": "PAN-OS PA-Series / VM-Series / Panorama (verify patch)",
+            "check_type": "banner_match",
+            "pattern": r"PAN-OS|GlobalProtect|Palo Alto",
+        },
+        {
+            "cve": "CVE-2026-0342",
+            "severity": Severity.HIGH,
+            "description": "PAN-OS SAML Improper Signature Verification",
+            "affected": "PAN-OS / Panorama SAML SSO (verify patch)",
+            "check_type": "banner_match",
+            "pattern": r"PAN-OS|GlobalProtect|Palo Alto",
+        },
+        {
+            "cve": "CVE-2025-0108",
+            "severity": Severity.CRITICAL,
+            "description": "PAN-OS Management Web Interface Authentication Bypass (CISA KEV)",
+            "affected": "PAN-OS 10.1 / 10.2 / 11.1 / 11.2 (unpatched)",
+            "check_type": "http_path",
+            "path": "/unauth/%252e%252e/php/ztp_gate.php/PAN_help/x.css",
+            "method": "GET",
+        },
+    ],
+    "ivanti": [
+        {
+            "cve": "CVE-2025-22457",
+            "severity": Severity.CRITICAL,
+            "description": "Ivanti Connect Secure Stack Buffer Overflow RCE (CISA KEV)",
+            "affected": "Ivanti Connect Secure < 22.7R2.6",
+            "check_type": "banner_match",
+            "pattern": r"Ivanti|Connect Secure|Pulse Secure",
+        },
+    ],
+    "nas": [
+        {
+            "cve": "CVE-2026-24719",
+            "severity": Severity.HIGH,
+            "description": "QNAP QTS / QuTS hero Command Injection (verify firmware)",
+            "affected": "QNAP QTS / QuTS hero (check patch level)",
+            "check_type": "banner_match",
+            "pattern": r"QNAP|QTS|QuTS",
+        },
+        {
+            "cve": "CVE-2025-1021",
+            "severity": Severity.HIGH,
+            "description": "Synology DSM synocopy Missing Authorization (verify firmware)",
+            "affected": "Synology DiskStation Manager (DSM < patched release)",
+            "check_type": "banner_match",
+            "pattern": r"Synology|DiskStation|DSM",
+        },
+        {
+            "cve": "CVE-2024-10914",
+            "severity": Severity.CRITICAL,
+            "description": "D-Link NAS account_mgr.cgi Command Injection (CISA KEV)",
+            "affected": "D-Link DNS-320 / DNS-320LW / DNS-325 / DNS-340L",
+            "check_type": "banner_match",
+            "pattern": r"DNS-320|DNS-325|DNS-340L|D-Link NAS",
+        },
+    ],
     "generic": [
+        {
+            "cve": "CVE-2025-26465",
+            "severity": Severity.HIGH,
+            "description": "OpenSSH VerifyHostKeyDNS MitM Vulnerability (verify patch)",
+            "affected": "OpenSSH 6.8p1 - 9.9p1",
+            "check_type": "banner_match",
+            "pattern": r"OpenSSH_(6\.[89]|7\.[0-9]|8\.[0-9]|9\.[0-9])\b",
+        },
+        {
+            "cve": "CVE-2025-24813",
+            "severity": Severity.CRITICAL,
+            "description": "Apache Tomcat Path Equivalence / Potential RCE (CISA KEV)",
+            "affected": "Apache Tomcat 9.0.0.M1–9.0.98 / 10.1.0–10.1.34 / 11.0.0–11.0.2",
+            "check_type": "banner_match",
+            "pattern": r"Apache-Coyote|Apache Tomcat/(9\.0\.[0-8]|9\.0\.9[0-8]|10\.1\.([0-9]|[12][0-9]|3[0-4])|11\.0\.[0-2])\b",
+        },
+        {
+            "cve": "CVE-2024-4577",
+            "severity": Severity.CRITICAL,
+            "description": "PHP-CGI Argument Injection on Windows (CISA KEV)",
+            "affected": "PHP on Windows < 8.1.29 / 8.2.20 / 8.3.8",
+            "check_type": "banner_match",
+            "pattern": r"PHP/(5\.|7\.|8\.[0-3]\.)",
+        },
         {
             "cve": "CVE-2024-6387",
             "severity": Severity.HIGH,
@@ -906,7 +1053,12 @@ def check_ssl_tls(ip, open_ports, findings):
                 context2 = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
                 context2.check_hostname = True
                 context2.verify_mode = ssl.CERT_REQUIRED
-                context2.load_default_certs()
+                context2.minimum_version = ssl.TLSVersion.TLSv1_2
+                cafile = ne_tls.resolve_ca_bundle()
+                if cafile:
+                    context2.load_verify_locations(cafile=cafile)
+                else:
+                    context2.load_default_certs()
                 with socket.socket(socket.AF_INET) as raw_sock2:
                     conn2 = context2.wrap_socket(
                         raw_sock2,
@@ -1037,8 +1189,17 @@ def check_known_cves(ip, open_ports, findings):
             elif "ios xe" in combined or "webui" in combined or "cisco" in combined:
                 device_type = "cisco"
                 break
-            elif "fortigate" in combined or "fortios" in combined or "fortinet" in combined:
+            elif "fortigate" in combined or "fortios" in combined or "fortinet" in combined or "fortiproxy" in combined:
                 device_type = "fortinet"
+                break
+            elif "pan-os" in combined or "globalprotect" in combined or "palo alto" in combined:
+                device_type = "paloalto"
+                break
+            elif "ivanti" in combined or "connect secure" in combined or "pulse secure" in combined:
+                device_type = "ivanti"
+                break
+            elif "synology" in combined or "qnap" in combined or "dns-320" in combined or "dns-325" in combined:
+                device_type = "nas"
                 break
 
     if device_type:
@@ -1066,7 +1227,7 @@ def check_known_cves(ip, open_ports, findings):
                                     "title": f"{cve['cve']} - {cve['description']}",
                                     "description": f"Affected: {cve['affected']}. "
                                                    f"Path: {cve['path']} ส่งกลับ HTTP 200",
-                                    "recommendation": f"อัพเดท firmware ทันที! ดูรายละเอียดที่ https://nvd.nist.gov/vuln/detail/{cve['cve']}",
+                                    "recommendation": f"อัพเดท firmware ทันที! ดูรายละเอียดที่ {ne_sources.NVD_CVE_BASE_URL}{cve['cve']}",
                                 })
                                 print_severity(cve["severity"],
                                                f"{cve['cve']}: {cve['description']}")
@@ -1083,7 +1244,7 @@ def check_known_cves(ip, open_ports, findings):
                             "title": f"{cve['cve']} - {cve['description']}",
                             "description": f"Affected: {cve['affected']}. "
                                            f"Pattern matched in banner",
-                            "recommendation": f"อัพเดทซอฟต์แวร์! ดูรายละเอียดที่ https://nvd.nist.gov/vuln/detail/{cve['cve']}",
+                            "recommendation": f"อัพเดทซอฟต์แวร์! ดูรายละเอียดที่ {ne_sources.NVD_CVE_BASE_URL}{cve['cve']}",
                         })
                         print_severity(cve["severity"],
                                        f"{cve['cve']}: {cve['description']}")

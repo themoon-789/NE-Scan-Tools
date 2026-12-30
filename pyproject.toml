@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ne-scan-tools"
-version = "2.7.0b2026123002"
+version = "2.7.0"
 description = "All-OS Standalone Native Desktop & CLI Network Security Toolkit (macOS / Windows / Linux)"
 readme = "README.md"
 license = { text = "MIT" }
@@ -31,6 +31,7 @@ classifiers = [
 ]
 dependencies = [
     "PySide6>=6.7",
+    "certifi>=2024.8.30",
 ]
 
 [project.optional-dependencies]
@@ -75,6 +76,8 @@ py-modules = [
     "monitor",
     "ne_paths",
     "ne_scan_desktop",
+    "ne_sources",
+    "ne_tls",
     "ne_version",
     "net_device_audit",
     "network_mapper",

@@ -1,0 +1,30 @@
+{
+  "id": "ne-scan-2027-dark",
+  "label": "NE_Scan 2027 Obsidian Telemetry",
+  "mode": "dark",
+  "seeds": {
+    "background": "#070B14",
+    "foreground": "#F1F5F9",
+    "primary": "#38BDF8",
+    "primaryForeground": "#04111E",
+    "codeForeground": "#7DD3FC",
+    "sidebar": "#0B1120",
+    "card": "#10192D",
+    "homeGlow": "#38BDF824",
+    "border": "#223252B8",
+    "cardBorder": "#293C61CC",
+    "link": "#38BDF8",
+    "success": "#34D399",
+    "warning": "#FBBF24",
+    "error": "#F87171"
+  },
+  "syntax": {
+    "comment": "#7C93B8",
+    "keyword": "#38BDF8",
+    "string": "#34D399",
+    "function": "#7DD3FC",
+    "number": "#FBBF24",
+    "operator": "#CBD5E1",
+    "className": "#A78BFA"
+  }
+}

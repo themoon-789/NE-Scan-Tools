@@ -16,6 +16,8 @@ desktop.ini
 
 # ─── Scan output / logs ──────────────────────────────────────────────
 *.json
+!.agents/*.json
+!.agents/**/*.json
 *.csv
 scan_result_*.csv
 *.log

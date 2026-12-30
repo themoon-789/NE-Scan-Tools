@@ -80,7 +80,7 @@ class TestIntegrationHygiene(unittest.TestCase):
 import glob, importlib, importlib.util, os, sys
 from pathlib import Path
 
-BLOCKED = {"paramiko", "rich", "pytimedinput", "questionary", "ping3", "scp"}
+BLOCKED = {"paramiko", "rich", "pytimedinput", "questionary", "ping3", "scp", "certifi", "PySide6"}
 
 class BlockThirdParty:
     def find_spec(self, fullname, path=None, target=None):
@@ -96,7 +96,7 @@ sys.path.insert(0, str(repo.parent / "packaging" / "macos"))
 sys.path.insert(0, str(repo.parent / "packaging" / "windows"))
 
 root_modules = [
-    "ne_paths", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_desktop", "app_launcher",
+    "ne_paths", "ne_sources", "ne_tls", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_desktop", "app_launcher",
     "build_mac_app", "build_win_exe",
     "main", "network_scanner", "port_scanner", "vuln_scanner",
     "net_device_audit", "windows_audit", "monitor", "report_generator",
@@ -177,7 +177,7 @@ print("ZERO_DEP_OK")
         self.assertTrue(pyproject_path.is_file())
         data = tomllib.loads(pyproject_path.read_text(encoding="utf-8"))
         self.assertEqual(data["project"]["version"], ne_version.to_pep440(mac_ip_db.APP_VERSION))
-        self.assertEqual(data["project"]["dependencies"], ["PySide6>=6.7"])
+        self.assertEqual(data["project"]["dependencies"], ["PySide6>=6.7", "certifi>=2024.8.30"])
 
         for rel in (
             "CHANGELOG.md",

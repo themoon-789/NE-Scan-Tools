@@ -32,102 +32,21 @@ if DEFAULT_CORE_DIR not in sys.path:
 
 import ne_version  # noqa: E402
 
-CORE_ROOT_MODULES = [
-    "app_launcher",
-    "ne_scan_desktop",
-    "main",
-    "ne_paths",
-    "ne_version",
-    "mac_ip_db",
-    "lookup_tool",
-    "updater",
-    "network_scanner",
-    "port_scanner",
-    "vuln_scanner",
-    "net_device_audit",
-    "windows_audit",
-    "security_monitor",
-    "monitor",
-    "report_generator",
-    "bcast_simple",
-    "broadcast_monitor",
-    "network_mapper",
-    "toolkit_cli",
-]
+pkg_common = sys.modules.get("ne_packaging_common")
+if pkg_common is None:
+    _common_spec = importlib.util.spec_from_file_location(
+        "ne_packaging_common", os.path.join(REPO_ROOT, "packaging", "common.py")
+    )
+    pkg_common = importlib.util.module_from_spec(_common_spec)
+    sys.modules["ne_packaging_common"] = pkg_common
+    _common_spec.loader.exec_module(pkg_common)
 
-TOOLKIT_SUBMODULES = [
-    "ne_toolkit",
-    "ne_toolkit.models",
-    "ne_toolkit.db",
-    "ne_toolkit.mibs",
-    "ne_toolkit.snmp",
-    "ne_toolkit.dns_whois",
-    "ne_toolkit.tftp",
-    "ne_toolkit.syslog",
-    "ne_toolkit.netflow",
-    "ne_toolkit.net_utils",
-    "ne_toolkit.tools_snmp",
-    "ne_toolkit.tools_ipam_dns",
-    "ne_toolkit.tools_ops",
-]
-
-DESKTOP_SUBMODULES = [
-    "ne_desktop",
-    "ne_desktop.theme",
-    "ne_desktop.workers",
-    "ne_desktop.widgets",
-    "ne_desktop.topology_view",
-    "ne_desktop.report_viewer",
-    "ne_desktop.toolkit_tabs",
-    "ne_desktop.main_window",
-]
-
-QT_HIDDEN_IMPORTS = [
-    "PySide6.QtCore",
-    "PySide6.QtGui",
-    "PySide6.QtWidgets",
-    "PySide6.QtSvg",
-]
-
-QT_EXCLUDES = [
-    "PySide6.QtWebEngineCore",
-    "PySide6.QtWebEngineWidgets",
-    "PySide6.QtWebEngineQuick",
-    "PySide6.QtQuick",
-    "PySide6.QtQml",
-    "PySide6.Qt3DCore",
-    "PySide6.Qt3DRender",
-    "PySide6.QtMultimedia",
-    "PySide6.QtPdf",
-    "PySide6.QtSql",
-    "PySide6.QtCharts",
-    "PySide6.QtDataVisualization",
-    "PySide6.QtSensors",
-    "PySide6.QtBluetooth",
-    "PySide6.QtPositioning",
-    "PySide6.QtLocation",
-    "PySide6.QtNfc",
-    "PySide6.QtRemoteObjects",
-    "PySide6.QtScxml",
-    "PySide6.QtStateMachine",
-    "PySide6.QtTextToSpeech",
-    "PySide6.QtWebSockets",
-    "PySide6.QtXml",
-    "PySide6.QtDesigner",
-    "PySide6.QtHelp",
-    "PySide6.QtTest",
-]
-
-IGNORE_NAMES = (
-    "__pycache__", "*.pyc", ".DS_Store",
-    "credential.json", "remoteServer.json", "devices_ip.txt",
-    "deploy_commands.txt", "oui_cache.json", "monitor_baseline.json",
-    "gui_launch.log", "gui_server.state",
-    "*.pem", "*.key", "*.p12", "*.pfx",
-    "*.log", "*.csv", "*.state", "*.tmp", "*.bak",
-    "*.db", "*.sqlite", "*.sqlite-*",
-    "logs", "session-logs", "baseline",
-)
+CORE_ROOT_MODULES = pkg_common.CORE_ROOT_MODULES
+TOOLKIT_SUBMODULES = pkg_common.TOOLKIT_SUBMODULES
+DESKTOP_SUBMODULES = pkg_common.DESKTOP_SUBMODULES
+QT_HIDDEN_IMPORTS = pkg_common.QT_HIDDEN_IMPORTS
+QT_EXCLUDES = pkg_common.QT_EXCLUDES
+IGNORE_NAMES = pkg_common.IGNORE_NAMES
 
 
 def _generate_png_icon(png_path, size=256):
@@ -209,29 +128,7 @@ VSVersionInfo(
 
 def stage_clean_payload(src_root, stage_dir):
     """Copy scripts, docs, data, and sanitized extras into a clean PyInstaller build dir."""
-    if os.path.exists(stage_dir):
-        shutil.rmtree(stage_dir)
-    os.makedirs(stage_dir, exist_ok=True)
-
-    for mod_name in CORE_ROOT_MODULES:
-        src = os.path.join(src_root, f"{mod_name}.py")
-        if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(stage_dir, f"{mod_name}.py"))
-
-    for doc_name in ("README.md", "LICENSE"):
-        src = os.path.join(src_root, doc_name)
-        if os.path.isfile(src):
-            shutil.copy2(src, os.path.join(stage_dir, doc_name))
-
-    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
-        src_folder = os.path.join(src_root, folder)
-        if os.path.isdir(src_folder):
-            shutil.copytree(
-                src_folder,
-                os.path.join(stage_dir, folder),
-                ignore=shutil.ignore_patterns(*IGNORE_NAMES),
-            )
-    return stage_dir
+    return pkg_common.stage_clean_payload(src_root, stage_dir)
 
 
 def build_pyinstaller_command(
@@ -264,36 +161,13 @@ def build_pyinstaller_command(
         work_dir,
         "--specpath",
         spec_dir,
-        "--paths",
-        stage_dir,
     ]
     if icon_path:
         cmd.extend(["--icon", icon_path])
     if version_file:
         cmd.extend(["--version-file", version_file])
 
-    for mod_name in CORE_ROOT_MODULES:
-        cmd.extend(["--hidden-import", mod_name])
-        py_file = os.path.join(stage_dir, f"{mod_name}.py")
-        if os.path.isfile(py_file):
-            cmd.extend(["--add-data", f"{py_file}{os.pathsep}."])
-
-    for tk_mod in TOOLKIT_SUBMODULES + DESKTOP_SUBMODULES + QT_HIDDEN_IMPORTS:
-        cmd.extend(["--hidden-import", tk_mod])
-
-    for exc_mod in QT_EXCLUDES:
-        cmd.extend(["--exclude-module", exc_mod])
-
-    for extra_file in ("README.md", "LICENSE"):
-        path = os.path.join(stage_dir, extra_file)
-        if os.path.isfile(path):
-            cmd.extend(["--add-data", f"{path}{os.pathsep}."])
-
-    for folder in ("data", "docs", "extras", "ne_toolkit", "ne_desktop"):
-        folder_path = os.path.join(stage_dir, folder)
-        if os.path.isdir(folder_path):
-            cmd.extend(["--add-data", f"{folder_path}{os.pathsep}{folder}"])
-
+    cmd.extend(pkg_common.pyinstaller_common_flags(stage_dir))
     cmd.append(entrypoint)
     return cmd
 
@@ -338,10 +212,12 @@ def build_windows_exe(core_dir=None, dist_dir=None, include_icon=True, version=N
         subprocess.run(cmd, check=True)
 
     exe_path = os.path.join(out_dist, f"NE_Scan_v{semver}.exe")
+    certifi_ca = pkg_common.verify_bundled_certifi(exe_path)
     return {
         "exe_path": exe_path,
         "app_name": ne_version.display_app_name(semver),
         "version": semver,
+        "certifi_ca": certifi_ca,
     }
 
 

@@ -238,7 +238,8 @@ def get_route(task=None, append_filename=""):
         safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
         safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
         safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
-        folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
+        base_dir = shareCommon.resolve_writable_base(parentdir)
+        folder_path = f"{base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
         os.makedirs(folder_path, exist_ok=True)
         file_name = f"{folder_path}{filename}"
 
@@ -265,8 +266,8 @@ def get_route(task=None, append_filename=""):
         })
 
     shareCommon.rprint([("↳ 📁 The result has been saved to: ", "italic dim")], newline=True)
-    #messageText = f"  {shareCommon.parentdir}{shareCommon.os_slash}{shareCommon.session_log_dir}{shareCommon.os_slash}{file_name}"
-    messageText = f"  {parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip){shareCommon.os_slash}{filename}"
+    base_dir = shareCommon.resolve_writable_base(parentdir)
+    messageText = f"  {base_dir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}(hostname_ip){shareCommon.os_slash}{filename}"
     for char in messageText:
         shareCommon.rprint([(char, "italic green")], newline=False)
         sleep(0.005)

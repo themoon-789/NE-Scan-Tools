@@ -16,11 +16,13 @@ import argparse
 import sys
 
 import mac_ip_db
+import ne_tls
 import ne_version
 
 
 def run_desktop_app(theme: str | None = None) -> int:
     """เปิดหน้าต่าง Standalone Native Desktop (lazy-import Qt เพื่อรักษา zero-dep CLI)"""
+    ne_tls.configure_process_ssl_env()
     from ne_desktop.main_window import run_desktop_app as _run_qt_app
 
     return _run_qt_app(theme=theme)

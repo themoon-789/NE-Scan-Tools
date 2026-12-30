@@ -110,7 +110,12 @@ class TestVulnScanner(unittest.TestCase):
             vs.check_rtsp_vuln("192.168.1.1", [554], f_rtsp)
             self.assertEqual(len(f_rtsp), 1)
 
-        # Known CVEs
+        # Known CVEs (2026-12 DB + Palo Alto / Ivanti / NAS / Generic)
+        self.assertEqual(vs.CVE_DB_UPDATED, "2026-12")
+        for vendor_key in ("hikvision", "dahua", "cisco", "fortinet", "paloalto", "ivanti", "nas", "generic"):
+            self.assertIn(vendor_key, vs.KNOWN_CVES)
+            self.assertTrue(len(vs.KNOWN_CVES[vendor_key]) >= 1)
+
         f_cve = []
         def fake_cve_http(ip, port, path="/", method="GET", **kw):
             if path == "/":
@@ -121,6 +126,14 @@ class TestVulnScanner(unittest.TestCase):
              suppress_output():
             vs.check_known_cves("192.168.1.1", [80], f_cve)
             self.assertTrue(len(f_cve) > 0)
+
+        for body_hint in ("PAN-OS GlobalProtect", "Ivanti Connect Secure", "Synology DSM"):
+            f_vendor = []
+            with mock.patch("vuln_scanner.http_request", return_value={"status": 200, "headers": {}, "body": body_hint}), \
+                 mock.patch("vuln_scanner.get_banner", return_value=body_hint), \
+                 suppress_output():
+                vs.check_known_cves("192.168.1.1", [443], f_vendor)
+                self.assertTrue(len(f_vendor) > 0)
 
         # Misconfig
         f_misc = []

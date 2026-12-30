@@ -103,7 +103,14 @@ class TestVerifyAndPack(unittest.TestCase):
             with mock.patch("verify_and_pack._resolve_tool", return_value=None):
                 self.assertEqual(vap.check_static_tools(tmp), {"ruff": False, "bandit": False})
 
-            # pack_and_verify_mac_app success, missing icon, leak detected
+            # check_servers
+            with mock.patch("verify_and_pack._run") as m_srv:
+                vap.check_servers(tmp, allow_rate_limit=True)
+                self.assertIn("--allow-rate-limit", m_srv.call_args[0][0])
+                vap.check_servers(tmp, allow_rate_limit=False)
+                self.assertNotIn("--allow-rate-limit", m_srv.call_args[0][0])
+
+            # pack_and_verify_mac_app success, missing icon, missing certifi in Frameworks, leak detected
             app = tmp / "mac-os" / "NE_Scan.app"
             res_dir = app / "Contents" / "Resources"
             res_dir.mkdir(parents=True)
@@ -112,9 +119,27 @@ class TestVerifyAndPack(unittest.TestCase):
                     vap.pack_and_verify_mac_app(tmp, pack_mode="wrapper")
                 (res_dir / "AppIcon.icns").write_bytes(b"icns")
                 self.assertEqual(vap.pack_and_verify_mac_app(tmp, pack_mode="wrapper"), app)
+
+                fw_dir = app / "Contents" / "Frameworks"
+                fw_dir.mkdir(parents=True)
+                with self.assertRaises(RuntimeError):
+                    vap.pack_and_verify_mac_app(tmp, pack_mode="pyinstaller")
+                (fw_dir / "certifi").mkdir()
+                (fw_dir / "certifi" / "cacert.pem").write_text("PEMDATA", encoding="utf-8")
+                self.assertEqual(vap.pack_and_verify_mac_app(tmp, pack_mode="pyinstaller"), app)
+
                 (res_dir / "secret.pem").write_text("key", encoding="utf-8")
                 with self.assertRaises(RuntimeError):
                     vap.pack_and_verify_mac_app(tmp, pack_mode="wrapper")
+
+            # run_e2e_packaged_app absent vs present
+            self.assertFalse(vap.run_e2e_packaged_app(tmp, app_path=app))
+            e2e_file = tmp / "main-all-os" / "tests" / "e2e_packaged_app.py"
+            e2e_file.parent.mkdir(parents=True, exist_ok=True)
+            e2e_file.write_text("# e2e\n", encoding="utf-8")
+            with mock.patch("verify_and_pack._run") as m_e2e:
+                self.assertTrue(vap.run_e2e_packaged_app(tmp, app_path=app))
+                self.assertIn("--app", m_e2e.call_args[0][0])
 
             # run_all & main
             with mock.patch("verify_and_pack.check_version"), \
@@ -123,15 +148,26 @@ class TestVerifyAndPack(unittest.TestCase):
                  mock.patch("verify_and_pack.check_tests_and_coverage"), \
                  mock.patch("verify_and_pack.check_git_secrets"), \
                  mock.patch("verify_and_pack.check_static_tools", return_value={"ruff": True, "bandit": True}), \
+                 mock.patch("verify_and_pack.check_servers") as m_cs, \
                  mock.patch("verify_and_pack.pack_and_verify_mac_app", return_value=app), \
+                 mock.patch("verify_and_pack.run_e2e_packaged_app", return_value=True) as m_re2e, \
                  mock.patch("verify_and_pack.sys.platform", "darwin"):
                 out_info = vap.run_all(tmp, skip_pack=False, pack_mode="pyinstaller")
                 self.assertEqual(out_info["compiled"], 42)
                 self.assertEqual(out_info["packed_app"], str(app))
+                self.assertTrue(out_info["servers_checked"])
+                self.assertTrue(out_info["e2e_ran"])
+                m_cs.assert_called_once()
+                m_re2e.assert_called_once()
 
-            with mock.patch("verify_and_pack.run_all", return_value={"compiled": 10, "tools": {"ruff": True, "bandit": True}, "packed_app": None}), \
-                 suppress_output() as (out, _):
-                self.assertEqual(vap.main(["--skip-pack"]), 0)
+            with mock.patch("verify_and_pack.run_all", return_value={
+                "compiled": 10,
+                "tools": {"ruff": True, "bandit": True},
+                "servers_checked": True,
+                "packed_app": None,
+                "e2e_ran": False,
+            }), suppress_output() as (out, _):
+                self.assertEqual(vap.main(["--skip-pack", "--skip-server-check", "--skip-e2e"]), 0)
                 self.assertIn("ALL GATES PASSED", out.getvalue())
 
             with mock.patch("verify_and_pack.run_all", side_effect=RuntimeError("nope")), \

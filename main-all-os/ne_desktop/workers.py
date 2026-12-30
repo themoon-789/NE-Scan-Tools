@@ -552,7 +552,13 @@ def save_topology_outputs(topo: dict[str, Any], network_name: str = "") -> dict[
     network_mapper.generate_html_map(topo, html_name)
     network_mapper.export_topology_json(topo, json_name)
     network_mapper.export_mermaid_file(topo, mmd_name)
-    return {"html_file": html_name, "json_file": json_name, "mermaid_file": mmd_name}
+    return {
+        "html_file": html_name,
+        "json_file": json_name,
+        "mermaid_file": mmd_name,
+        "output_dir": ne_paths.OUTPUT_DIR,
+        "html_path": os.path.join(ne_paths.OUTPUT_DIR, html_name),
+    }
 
 
 def run_map_task(

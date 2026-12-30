@@ -10,15 +10,8 @@ Usage:
 """
 
 import socket
-import ssl
 import sys
-import time
-import os
 import argparse
-import concurrent.futures
-import urllib.request
-import urllib.error
-from datetime import datetime
 
 from ne_toolkit.models import ToolkitExecutionError
 from ne_toolkit.snmp import (

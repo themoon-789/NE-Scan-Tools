@@ -22,6 +22,11 @@ fi
 echo "🔄 กำลังตรวจสอบและอัปเดต NE_Scan จาก GitHub..."
 "$PYTHON" "$CORE_DIR/updater.py" --apply
 
+if ! "$PYTHON" -c "import certifi" >/dev/null 2>&1; then
+  echo "📦 กำลังติดตั้ง certifi สำหรับ Strict TLS..."
+  "$PYTHON" -m pip install --upgrade "certifi>=2024.8.30" || true
+fi
+
 if [ -f "$BUILD_SCRIPT" ] && { [ -d "$DIR/NE_Scan.app" ] || [ -d "/Applications/NE_Scan.app" ] || [ -d "$HOME/Applications/NE_Scan.app" ]; }; then
   echo "🔨 กำลังสร้าง mac-os/NE_Scan.app ใหม่..."
   "$PYTHON" "$BUILD_SCRIPT"

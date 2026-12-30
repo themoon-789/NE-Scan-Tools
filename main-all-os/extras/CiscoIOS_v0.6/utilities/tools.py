@@ -455,7 +455,22 @@ class Common:
         for dirpath, dirnames, filenames in os.walk(root_dir):
             if "__pycache__" in dirnames:
                 full_path = os.path.join(dirpath, "__pycache__")
-                shutil.rmtree(full_path)
+                shutil.rmtree(full_path, ignore_errors=True)
+
+    def resolve_writable_base(self, base_dir=None):
+        """คืนค่าโฟลเดอร์ฐานที่เขียนได้สำหรับเก็บ baseline และ session logs (รองรับ bundle read-only / NE_SCAN_HOME)"""
+        candidate = base_dir or self.parentdir
+        custom_home = os.environ.get("NE_SCAN_HOME", "").strip()
+        if custom_home:
+            return os.path.join(os.path.abspath(custom_home), "data", "cisco_ios")
+        if not getattr(sys, "frozen", False) and candidate and os.access(candidate, os.W_OK):
+            return candidate
+        try:
+            import ne_paths
+
+            return os.path.join(ne_paths.DATA_DIR, "cisco_ios")
+        except Exception:
+            return os.path.join(os.path.expanduser("~"), "Documents", "NE_Scan", "data", "cisco_ios")
 
     def get_baseline_commands(self, printout=True):
         ignoreCommands = [
@@ -1044,7 +1059,8 @@ class Common:
         safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
         safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
         safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
-        folder_path = f"{self.parentdir}{self.os_slash}{self.baseline_dir}{self.os_slash}{safe_host}_{safe_ip}{self.os_slash}"
+        base_dir = self.resolve_writable_base(self.parentdir)
+        folder_path = f"{base_dir}{self.os_slash}{self.baseline_dir}{self.os_slash}{safe_host}_{safe_ip}{self.os_slash}"
         os.makedirs(folder_path, exist_ok=True)
         text = "" if logging is None else str(logging)
         text = re.sub(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:@/\s]+):([^\s/]+)@", r"\1:****@", text)

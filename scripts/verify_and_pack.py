@@ -10,18 +10,21 @@ NE_Scan — Canonical SE Verification & Repack Gate
   5. AST function coverage gate (verify_coverage.py — 100.0%)
   6. Git secret & sensitive-file guard
   7. ruff & bandit (when installed in current Python / PATH)
-  8. Repack mac-os/NE_Scan.app + plutil -lint + --version + sensitive-file leak scan (macOS)
+  8. Live DB & update server reachability check (ne_sources.py --check)
+  9. Repack mac-os/NE_Scan.app + plutil -lint + --version + certifi CA + leak scan (macOS)
+ 10. Packaged app E2E suite (tests/e2e_packaged_app.py, when present and not skipped)
 
 Usage:
     QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/verify_and_pack.py
     QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/verify_and_pack.py --pack-mode pyinstaller
-    QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/verify_and_pack.py --skip-pack
+    QT_QPA_PLATFORM=offscreen .venv/bin/python scripts/verify_and_pack.py --skip-pack --skip-server-check --skip-e2e
 """
 
 from __future__ import annotations
 
 import argparse
 import fnmatch
+import importlib.util
 import os
 import re
 import shutil
@@ -32,6 +35,16 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 CORE_DIR = REPO_ROOT / "main-all-os"
+
+pkg_common = sys.modules.get("ne_packaging_common")
+if pkg_common is None:
+    _common_spec = importlib.util.spec_from_file_location(
+        "ne_packaging_common", str(REPO_ROOT / "packaging" / "common.py")
+    )
+    pkg_common = importlib.util.module_from_spec(_common_spec)
+    sys.modules["ne_packaging_common"] = pkg_common
+    _common_spec.loader.exec_module(pkg_common)
+
 EXCLUDED_DIRS = {"tests", ".git", "__pycache__", ".venv", "venv", "NE_Scan.app", "build", "dist"}
 
 SENSITIVE_FILE_RE = re.compile(
@@ -70,14 +83,17 @@ def collect_source_py_files(repo_root: Path = REPO_ROOT) -> list[Path]:
 
 
 def find_sensitive_files_in_bundle(app_path: Path) -> list[str]:
-    """สแกนหาไฟล์อ่อนไหวที่อาจหลุดเข้าไปใน .app bundle"""
+    """สแกนหาไฟล์อ่อนไหวที่อาจหลุดเข้าไปใน .app bundle (ยกเว้น certifi/cacert.pem)"""
     leaks: list[str] = []
     for dirpath, dirnames, filenames in os.walk(app_path):
         dirnames[:] = sorted(d for d in dirnames if d != "__pycache__")
         for fname in sorted(filenames):
+            rel = os.path.relpath(os.path.join(dirpath, fname), app_path)
+            norm_rel = rel.replace("\\", "/")
+            if norm_rel == "certifi/cacert.pem" or norm_rel.endswith("/certifi/cacert.pem"):
+                continue
             is_leak = fname in LEAK_EXACT_NAMES or any(fnmatch.fnmatch(fname, pat) for pat in LEAK_GLOBS)
             if is_leak:
-                rel = os.path.relpath(os.path.join(dirpath, fname), app_path)
                 leaks.append(rel)
     return leaks
 
@@ -191,6 +207,14 @@ def check_static_tools(repo_root: Path = REPO_ROOT) -> dict[str, bool]:
     return ran
 
 
+def check_servers(repo_root: Path = REPO_ROOT, allow_rate_limit: bool = True) -> None:
+    cmd = [sys.executable, str(repo_root / "main-all-os" / "ne_sources.py"), "--check"]
+    if allow_rate_limit:
+        cmd.append("--allow-rate-limit")
+    env = os.environ.copy()
+    _run(cmd, cwd=repo_root, env=env, label="Live DB & update server check (ne_sources.py --check)")
+
+
 def pack_and_verify_mac_app(repo_root: Path = REPO_ROOT, pack_mode: str = "auto") -> Path:
     stale_state = repo_root / "main-all-os" / "data" / "gui_server.state"
     if stale_state.is_file():
@@ -211,6 +235,9 @@ def pack_and_verify_mac_app(repo_root: Path = REPO_ROOT, pack_mode: str = "auto"
     icon_path = app_path / "Contents" / "Resources" / "AppIcon.icns"
     if not icon_path.is_file():
         raise RuntimeError(f"Missing AppIcon.icns in {app_path}")
+    if (app_path / "Contents" / "Frameworks").is_dir():
+        certifi_ca = pkg_common.verify_bundled_certifi(str(app_path))
+        print(f"   ✅ Bundled CA verified: {os.path.relpath(certifi_ca, app_path)}")
     exe_path = app_path / "Contents" / "MacOS" / "NE_Scan"
     _run([str(exe_path), "--version"], cwd=repo_root, label="Smoke test NE_Scan.app --version")
     leaks = find_sensitive_files_in_bundle(app_path)
@@ -220,7 +247,31 @@ def pack_and_verify_mac_app(repo_root: Path = REPO_ROOT, pack_mode: str = "auto"
     return app_path
 
 
-def run_all(repo_root: Path = REPO_ROOT, skip_pack: bool = False, pack_mode: str = "auto") -> dict:
+def run_e2e_packaged_app(repo_root: Path = REPO_ROOT, app_path: Path | None = None) -> bool:
+    e2e_script = repo_root / "main-all-os" / "tests" / "e2e_packaged_app.py"
+    if not e2e_script.is_file():
+        print(f"▶ E2E packaged app check skipped (not found: {e2e_script.name})")
+        return False
+    target_app = app_path or (repo_root / "mac-os" / "NE_Scan.app")
+    env = os.environ.copy()
+    env.setdefault("QT_QPA_PLATFORM", "offscreen")
+    env["NE_SCAN_E2E_APP"] = str(target_app)
+    _run(
+        [sys.executable, str(e2e_script), "--app", str(target_app)],
+        cwd=repo_root,
+        env=env,
+        label=f"E2E packaged app check ({target_app.name})",
+    )
+    return True
+
+
+def run_all(
+    repo_root: Path = REPO_ROOT,
+    skip_pack: bool = False,
+    pack_mode: str = "auto",
+    skip_server_check: bool = False,
+    skip_e2e: bool = False,
+) -> dict:
     """รัน verification pipeline ทั้งหมดและคืนสรุปผล"""
     check_version(repo_root)
     check_pyproject(repo_root)
@@ -228,10 +279,24 @@ def run_all(repo_root: Path = REPO_ROOT, skip_pack: bool = False, pack_mode: str
     check_tests_and_coverage(repo_root)
     check_git_secrets(repo_root)
     tools = check_static_tools(repo_root)
+    servers_checked = False
+    if not skip_server_check:
+        check_servers(repo_root)
+        servers_checked = True
     packed = None
+    e2e_ran = False
     if not skip_pack and sys.platform == "darwin":
-        packed = str(pack_and_verify_mac_app(repo_root, pack_mode=pack_mode))
-    return {"compiled": compiled, "tools": tools, "packed_app": packed}
+        app_path = pack_and_verify_mac_app(repo_root, pack_mode=pack_mode)
+        packed = str(app_path)
+        if not skip_e2e:
+            e2e_ran = run_e2e_packaged_app(repo_root, app_path=app_path)
+    return {
+        "compiled": compiled,
+        "tools": tools,
+        "servers_checked": servers_checked,
+        "packed_app": packed,
+        "e2e_ran": e2e_ran,
+    }
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -243,16 +308,48 @@ def main(argv: list[str] | None = None) -> int:
         default="auto",
         help="โหมดสร้าง macOS .app (default: auto)",
     )
+    parser.add_argument(
+        "--check-servers",
+        action="store_false",
+        dest="skip_server_check",
+        help="รันตรวจสอบ server URLs (ค่าเริ่มต้น)",
+    )
+    parser.add_argument(
+        "--skip-server-check",
+        action="store_true",
+        dest="skip_server_check",
+        help="ข้ามการตรวจสอบ live DB & update servers",
+    )
+    parser.add_argument(
+        "--e2e",
+        action="store_false",
+        dest="skip_e2e",
+        help="รัน E2E test กับ macOS .app ที่ build แล้ว (ค่าเริ่มต้น)",
+    )
+    parser.add_argument(
+        "--skip-e2e",
+        action="store_true",
+        dest="skip_e2e",
+        help="ข้ามการรัน E2E test กับ packaged app",
+    )
+    parser.set_defaults(skip_server_check=False, skip_e2e=False)
     args = parser.parse_args(argv)
     try:
-        summary = run_all(REPO_ROOT, skip_pack=args.skip_pack, pack_mode=args.pack_mode)
+        summary = run_all(
+            REPO_ROOT,
+            skip_pack=args.skip_pack,
+            pack_mode=args.pack_mode,
+            skip_server_check=args.skip_server_check,
+            skip_e2e=args.skip_e2e,
+        )
     except Exception as exc:
         print(f"❌ VERIFY & PACK FAILED: {exc}", file=sys.stderr)
         return 1
     print(
         f"✅ ALL GATES PASSED (compiled={summary['compiled']}, "
         f"ruff={summary['tools']['ruff']}, bandit={summary['tools']['bandit']}, "
-        f"packed={summary['packed_app'] or 'skipped'})"
+        f"servers={summary['servers_checked']}, packed={summary['packed_app'] or 'skipped'}, "
+        f"e2e={summary['e2e_ran']})"
     )
     return 0
 
