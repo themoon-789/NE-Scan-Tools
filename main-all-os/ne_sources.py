@@ -67,6 +67,12 @@ GITHUB_API_COMMITS = f"{GITHUB_API_BASE}/repos/{DEFAULT_GITHUB_REPO}/commits/{DE
 GITHUB_RELEASES_WEB = f"{GITHUB_WEB_BASE}/{DEFAULT_GITHUB_REPO}/releases"
 
 IPINFO_JSON_URL = "https://ipinfo.io/json"
+IPINFO_IP_API_URL = "https://ipinfo.io/{ip}/json"
+IPINFO_SAMPLE_LOCATION_URL = "https://ipinfo.io/data/sample/ipinfo_location.csv"
+IPINFO_SAMPLE_ASN_URL = "https://ipinfo.io/data/sample/ipinfo_asn.csv"
+IPINFO_SAMPLE_PRIVACY_URL = "https://ipinfo.io/data/sample/ipinfo_privacy.csv"
+IPINFO_SAMPLE_COMPANY_URL = "https://ipinfo.io/data/sample/company.csv"
+VIRUSTOTAL_IP_API_URL = "https://www.virustotal.com/api/v3/ip_addresses/{ip}"
 IPIFY_API_URL = "https://api.ipify.org"
 
 
@@ -156,6 +162,54 @@ SOURCE_ENDPOINTS: tuple[SourceEndpoint, ...] = (
         description="NIST National Vulnerability Database CVE detail reference portal.",
         payload_type="html",
     ),
+    SourceEndpoint(
+        id="ipinfo_sample_location",
+        category="database",
+        name="IPinfo Location Sample CSV",
+        url=IPINFO_SAMPLE_LOCATION_URL,
+        probe_url=IPINFO_SAMPLE_LOCATION_URL,
+        method="HEAD",
+        expected_status=(200, 206, 301, 302),
+        required_in_gate=False,
+        description="IPinfo IP-to-location sample dataset (city, region, country, lat/lon, timezone).",
+        payload_type="csv",
+    ),
+    SourceEndpoint(
+        id="ipinfo_sample_asn",
+        category="database",
+        name="IPinfo ASN Sample CSV",
+        url=IPINFO_SAMPLE_ASN_URL,
+        probe_url=IPINFO_SAMPLE_ASN_URL,
+        method="HEAD",
+        expected_status=(200, 206, 301, 302),
+        required_in_gate=False,
+        description="IPinfo IP-to-ASN sample dataset (ASN, domain, name, type, country).",
+        payload_type="csv",
+    ),
+    SourceEndpoint(
+        id="ipinfo_sample_privacy",
+        category="database",
+        name="IPinfo Privacy Sample CSV",
+        url=IPINFO_SAMPLE_PRIVACY_URL,
+        probe_url=IPINFO_SAMPLE_PRIVACY_URL,
+        method="HEAD",
+        expected_status=(200, 206, 301, 302),
+        required_in_gate=False,
+        description="IPinfo privacy detection sample dataset (VPN, proxy, Tor, relay, hosting).",
+        payload_type="csv",
+    ),
+    SourceEndpoint(
+        id="ipinfo_sample_company",
+        category="database",
+        name="IPinfo Company Sample CSV",
+        url=IPINFO_SAMPLE_COMPANY_URL,
+        probe_url=IPINFO_SAMPLE_COMPANY_URL,
+        method="HEAD",
+        expected_status=(200, 206, 301, 302),
+        required_in_gate=False,
+        description="IPinfo IP-to-company sample dataset (range, org name, domain, ASN).",
+        payload_type="csv",
+    ),
     # ─── Application Update Servers ─────────────────────────────────
     SourceEndpoint(
         id="github_api_releases",
@@ -217,6 +271,18 @@ SOURCE_ENDPOINTS: tuple[SourceEndpoint, ...] = (
         required_in_gate=False,
         description="Minimal HTTPS public IP fallback endpoint.",
         payload_type="text",
+    ),
+    SourceEndpoint(
+        id="virustotal_api",
+        category="network_intel",
+        name="VirusTotal v3 IP Intelligence API",
+        url=VIRUSTOTAL_IP_API_URL,
+        probe_url="https://www.virustotal.com/api/v3/ip_addresses/8.8.8.8",
+        method="HEAD",
+        expected_status=(200, 401),
+        required_in_gate=False,
+        description="VirusTotal v3 IP reputation and malware telemetry API (requires local x-apikey).",
+        payload_type="json",
     ),
 )
 
@@ -383,7 +449,8 @@ def _probe_single_endpoint(
             hdrs = getattr(resp, "headers", {}) or {}
             data = b""
             if req_method != "HEAD":
-                data = resp.read(65536 if not extra_headers else 512)
+                read_limit = 512 if extra_headers else (1048576 if endpoint.payload_type == "json" else 65536)
+                data = resp.read(read_limit)
             return st, hdrs, data
 
     try:
@@ -393,7 +460,9 @@ def _probe_single_endpoint(
             status = int(http_err.code)
             headers = getattr(http_err, "headers", {}) or {}
             http_err.close()
-            if method_used == "HEAD" and status in (403, 405, 501):
+            if status in endpoint.expected_status:
+                pass
+            elif method_used == "HEAD" and status in (403, 405, 501):
                 method_used = "GET"
                 is_partial = True
                 status, headers, body = _do_request("GET", extra_headers={"Range": "bytes=0-511"})

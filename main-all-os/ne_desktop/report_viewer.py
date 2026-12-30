@@ -40,8 +40,32 @@ from ne_desktop.workers import (
 
 
 def parse_report_file(path: str) -> tuple[dict[str, int], list[dict[str, Any]], str]:
-    """อ่านไฟล์รายงาน JSON/CSV/Text และสรุปสถิติ + ตารางแถวข้อมูล"""
+    """อ่านไฟล์รายงาน JSON/CSV/PDF/Text และสรุปสถิติ + ตารางแถวข้อมูล"""
     ext = os.path.splitext(path)[1].lower()
+    if ext == ".pdf":
+        with open(path, "rb") as fh:
+            data_bytes = fh.read()
+        header = data_bytes[:16].decode("ascii", errors="ignore").strip()
+        page_count = data_bytes.count(b"/Type /Page") - data_bytes.count(b"/Type /Pages")
+        size_kb = len(data_bytes) / 1024.0
+        rows = [
+            {"field": "File Name", "value": os.path.basename(path)},
+            {"field": "Format", "value": header or "PDF"},
+            {"field": "Pages", "value": str(max(1, page_count))},
+            {"field": "File Size", "value": f"{size_kb:.1f} KB"},
+            {"field": "Location", "value": path},
+        ]
+        summary = (
+            f"PDF Document Summary\n"
+            f"────────────────────\n"
+            f"File   : {os.path.basename(path)}\n"
+            f"Header : {header or 'PDF'}\n"
+            f"Pages  : {max(1, page_count)}\n"
+            f"Size   : {size_kb:.1f} KB\n"
+            f"Path   : {path}\n"
+        )
+        return {"total": len(rows), "critical": 0, "high": 0, "medium": 0, "ok": 1}, rows, summary
+
     with open(path, "r", encoding="utf-8", errors="replace") as fh:
         raw = fh.read()
 

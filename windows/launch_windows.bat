@@ -10,7 +10,7 @@ if %errorlevel%==0 (
 )
 
 echo ==============================================
-echo   NE_Scan v2.7.0 — All-OS Edition (Windows)
+echo   NE_Scan v2.7.1 — All-OS Edition (Windows)
 echo ==============================================
 echo   [1] Standalone Native Desktop App (แนะนำ)
 echo   [2] Terminal Interactive CLI

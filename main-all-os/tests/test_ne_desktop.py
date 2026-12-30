@@ -603,11 +603,17 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             stats_c, rows_c, _ = report_viewer.parse_report_file(str(cf))
             self.assertEqual(stats_c["ok"], 1)
             self.assertEqual(len(rows_c), 1)
+            pf = out_dir / "r.pdf"
+            pf.write_bytes(b"%PDF-1.4\n1 0 obj\n<< /Type /Page >>\nendobj\n%%EOF\n")
+            stats_p, rows_p, raw_p = report_viewer.parse_report_file(str(pf))
+            self.assertEqual(stats_p["ok"], 1)
+            self.assertIn("PDF Document Summary", raw_p)
+            self.assertGreaterEqual(len(rows_p), 4)
 
             with mock.patch.object(workers.ne_paths, "OUTPUT_DIR", str(out_dir)), \
                  mock.patch.object(report_viewer, "generate_html_report_task", return_value={"ok": True, "file": "r.html"}):
                 rv = report_viewer.NativeReportViewerWidget()
-                self.assertEqual(rv.refresh_files(), 2)
+                self.assertEqual(rv.refresh_files(), 3)
                 rv.apply_theme("light")
                 rv.apply_theme("dark")
                 rv.file_list.setCurrentRow(0)
@@ -667,8 +673,12 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
              mock.patch.object(main_window, "open_in_terminal", return_value={"ok": True, "title": "CLI", "mode": "Terminal.app"}), \
              mock.patch.object(main_window, "run_network_scan_task", return_value={"count": 1, "results": [{"ip": "127.0.0.1"}]}), \
              mock.patch.object(main_window, "save_network_scan_csv", return_value={"ok": True, "file": "net.csv"}), \
-             mock.patch.object(main_window, "run_port_scan_task", return_value={"count": 1, "results": [{"port": 80}]}), \
-             mock.patch.object(main_window, "perform_lookup", return_value={"ok": True, "type": "ip", "data": {"ip": "127.0.0.1"}}), \
+             mock.patch.object(main_window, "run_port_scan_task", return_value={"target": "127.0.0.1", "preset": "quick", "count": 1, "results": [{"port": 80, "state": "open", "service": "http"}]}), \
+             mock.patch.object(main_window, "export_port_scan_pdf_task", return_value={"ok": True, "file": "p.pdf", "path": "/tmp/p.pdf"}), \
+             mock.patch.object(main_window, "get_api_key_status_task", return_value={"ipinfo_configured": True, "ipinfo_masked": "abcd...efgh", "virustotal_configured": True, "virustotal_masked": "1234...5678", "keys_file": "/tmp/api_keys.json"}), \
+             mock.patch.object(main_window, "save_api_keys_task", return_value={"ok": True}), \
+             mock.patch.object(main_window, "update_ipinfo_db_task", return_value={"ok": True, "total_rows": 400}), \
+             mock.patch.object(main_window, "perform_lookup", return_value={"ok": True, "type": "ip", "data": {"ip": "127.0.0.1"}, "display": {"cards": [{"label": "IP", "value": "127.0.0.1", "sub": "IPv4"}], "detail_rows": [{"category": "Class", "field": "IP", "value": "127.0.0.1"}], "intel_rows": [{"source": "VT", "field": "Verdict", "value": "CLEAN", "status": "OK"}]}}), \
              mock.patch.object(QMessageBox, "question", return_value=QMessageBox.StandardButton.Yes), \
              mock.patch.object(QMessageBox, "information"):
             win = main_window.NEScanMainWindow(_APP, initial_theme="dark")
@@ -685,8 +695,26 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             win._run_net_scan()
             win._save_net_csv()
             win._run_port_scan()
+            self.assertEqual(win._export_port_pdf("/tmp/p.pdf"), "/tmp/p.pdf")
+            with mock.patch.object(main_window.QFileDialog, "getSaveFileName", return_value=("/tmp/p2.pdf", "PDF")):
+                self.assertEqual(win._export_port_pdf(), "/tmp/p.pdf")
             win.lk_query.setText("127.0.0.1")
             win._run_lookup()
+            with mock.patch.object(main_window.QDialog, "exec", return_value=main_window.QDialog.DialogCode.Accepted):
+                self.assertTrue(win._open_api_keys_dialog())
+            with mock.patch.object(main_window.QDialog, "exec", return_value=main_window.QDialog.DialogCode.Rejected):
+                self.assertFalse(win._open_api_keys_dialog())
+            # Cover workers wrapper tasks directly
+            with temp_cwd() as tmp_w:
+                with mock.patch.object(workers.ne_paths, "OUTPUT_DIR", str(tmp_w)), \
+                     mock.patch.object(workers.ne_paths, "DATA_DIR", str(tmp_w)):
+                    p_res = workers.export_port_scan_pdf_task("127.0.0.1", [{"port": 80, "state": "open", "service": "http"}])
+                    self.assertTrue(os.path.isfile(p_res["path"]))
+                    with mock.patch.object(workers.ne_intel, "download_ipinfo_databases", return_value={"ok": True, "total_rows": 4}):
+                        self.assertEqual(workers.update_ipinfo_db_task()["total_rows"], 4)
+                    sv = workers.save_api_keys_task(ipinfo_token="abcd1234", virustotal_api_key="xyz98765")
+                    self.assertTrue(sv["ok"])
+                    self.assertTrue(workers.get_api_key_status_task()["ipinfo_configured"])
             win._open_term("main")
             win._on_tray_activated(QSystemTrayIcon.ActivationReason.Trigger)
             win.restore_window()

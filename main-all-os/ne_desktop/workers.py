@@ -26,7 +26,9 @@ from PySide6.QtCore import QObject, QRunnable, Signal
 import lookup_tool
 import mac_ip_db
 import main as ne_main
+import ne_intel
 import ne_paths
+import ne_pdf
 import ne_version
 import net_device_audit
 import network_mapper
@@ -71,7 +73,7 @@ from ne_toolkit.tools_snmp import (
     update_system_mibs,
 )
 
-ALLOWED_OUTPUT_EXTS = {".html", ".json", ".csv", ".mmd", ".txt"}
+ALLOWED_OUTPUT_EXTS = {".html", ".json", ".csv", ".mmd", ".txt", ".pdf"}
 
 TERMINAL_TOOLS: dict[str, tuple[str, bool, str]] = {
     "main": ("main.py", False, "NE_Scan Interactive CLI"),
@@ -315,8 +317,9 @@ def perform_lookup(
     subnet_mask: str = "",
     include_subnets: int = 0,
     resolve_ptr: bool = False,
+    include_online: bool = False,
 ) -> dict[str, Any]:
-    """ค้นหาข้อมูล IP / CIDR / VLSM / MAC / OUI / Vendor"""
+    """ค้นหาข้อมูล IP / CIDR / VLSM / MAC / OUI / Vendor พร้อมจัดรูปแบบ KPI & Intel"""
     text = (query or "").strip()
     if not text:
         return {"ok": False, "error": "กรุณาระบุ IP, CIDR, MAC/OUI หรือชื่อ Vendor"}
@@ -329,26 +332,72 @@ def perform_lookup(
             include_subnets=int(include_subnets or 0),
             resolve_ptr=bool(resolve_ptr),
         )
-        return {"ok": info["valid"], "type": "cidr", "data": info}
-    if qtype == "ip":
-        info = mac_ip_db.classify_ip(text)
-        return {"ok": info["valid"], "type": "ip", "data": info}
-    if qtype == "mac":
+        res = {"ok": info["valid"], "type": "cidr", "data": info}
+    elif qtype == "ip":
+        info = ne_intel.enrich_ip(
+            text,
+            include_online=bool(include_online),
+            resolve_ptr=bool(resolve_ptr),
+        )
+        res = {"ok": info["valid"], "type": "ip", "data": info}
+    elif qtype == "mac":
         padded = text
         if re.fullmatch(r"[0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}[:-][0-9a-fA-F]{2}", text):
             padded = text.replace("-", ":") + ":00:00:00"
         info = mac_ip_db.analyze_mac(padded)
-        return {"ok": info["valid"], "type": "mac", "data": info}
-    matches, total = mac_ip_db.search_oui_by_vendor(text, limit=50)
-    return {
-        "ok": True,
-        "type": "vendor",
-        "data": {
-            "keyword": text,
-            "total": total,
-            "matches": [{"oui": p, "vendor": v} for p, v in matches],
-        },
-    }
+        res = {"ok": info["valid"], "type": "mac", "data": info}
+    else:
+        matches, total = mac_ip_db.search_oui_by_vendor(text, limit=50)
+        res = {
+            "ok": True,
+            "type": "vendor",
+            "data": {
+                "keyword": text,
+                "total": total,
+                "matches": [{"oui": p, "vendor": v} for p, v in matches],
+            },
+        }
+    if res.get("ok"):
+        res["display"] = ne_intel.format_lookup_display(res)
+    return res
+
+
+def export_port_scan_pdf_task(
+    target: str,
+    tcp_results: list[dict[str, Any]],
+    udp_results: list[dict[str, Any]] | None = None,
+    preset: str = "",
+    output_path: str | None = None,
+) -> dict[str, Any]:
+    """ส่งออกผลสแกนพอร์ต TCP/UDP เป็นรายงาน PDF 1.4 ภายใน OUTPUT_DIR"""
+    clean_target = (target or "target").strip()
+    safe_target = re.sub(r"[^A-Za-z0-9._-]+", "_", clean_target).strip("._") or "target"
+    ts = datetime.now().strftime("%Y%m%d_%H%M%S")
+    fname = output_path or f"port_scan_{safe_target}_{ts}.pdf"
+    written = ne_pdf.export_port_scan_pdf(
+        clean_target,
+        tcp_results,
+        fname,
+        udp_results=udp_results,
+        preset=preset,
+    )
+    return {"ok": True, "file": os.path.basename(written), "path": written}
+
+
+def update_ipinfo_db_task() -> dict[str, Any]:
+    """ดาวน์โหลดฐานข้อมูล IPinfo sample CSV (4 ไฟล์) ลง DATA_DIR/ipinfo_db/"""
+    return ne_intel.download_ipinfo_databases()
+
+
+def save_api_keys_task(ipinfo_token: str | None = None, virustotal_api_key: str | None = None) -> dict[str, Any]:
+    """บันทึก API Keys ลง DATA_DIR/api_keys.json (gitignored, chmod 0600)"""
+    path = ne_intel.save_api_keys(ipinfo_token=ipinfo_token, virustotal_api_key=virustotal_api_key)
+    return {"ok": True, "path": path, **ne_intel.get_api_key_status()}
+
+
+def get_api_key_status_task() -> dict[str, Any]:
+    """ดึงสถานะและค่าที่ masked ของ API Keys ภายในเครื่อง"""
+    return ne_intel.get_api_key_status()
 
 
 def save_network_scan_csv(results: list[dict[str, Any]], network_name: str = "") -> dict[str, Any]:

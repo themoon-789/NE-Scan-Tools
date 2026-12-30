@@ -275,6 +275,18 @@ def _probe_ui_and_exporters() -> dict[str, Any]:
             ne_paths.OUTPUT_DIR,
             "port_scanner.export_results",
         )
+        pdf_res = workers.export_port_scan_pdf_task(
+            "127.0.0.1",
+            [{"port": 80, "state": "open", "service": "http", "banner": "nginx"}],
+            udp_results=[{"port": 53, "state": "open|filtered", "service": "dns", "banner": ""}],
+            preset="quick",
+            output_path="e2e_ports.pdf",
+        )
+        ports_pdf = _assert_in_dir(pdf_res["path"], ne_paths.OUTPUT_DIR, "export_port_scan_pdf_task")
+        with open(ports_pdf, "rb") as pdf_fh:
+            pdf_bytes = pdf_fh.read()
+        if not pdf_bytes.startswith(b"%PDF-1.4") or not pdf_bytes.rstrip().endswith(b"%%EOF"):
+            raise RuntimeError(f"Generated PDF invalid header/footer: {ports_pdf}")
 
         with ToolkitDatabase() as db:
             snap = db.save_config_snapshot("e2e-sw1", "hostname e2e-sw1\n", device_ip="127.0.0.1", tags=["e2e"])
@@ -302,8 +314,11 @@ def _probe_ui_and_exporters() -> dict[str, Any]:
         ip_info = mac_ip_db.classify_ip("8.8.8.8")
         subnet_info = mac_ip_db.calculate_subnet("192.168.10.0/24", include_subnets=2)
         lk_res = workers.perform_lookup("192.168.10.0/24", include_subnets=2)
-        if not (mac_info["valid"] and ip_info["valid"] and subnet_info["valid"] and lk_res["ok"]):
+        lk_ip = workers.perform_lookup("8.8.8.8")
+        if not (mac_info["valid"] and ip_info["valid"] and subnet_info["valid"] and lk_res["ok"] and lk_ip["ok"]):
             raise RuntimeError("mac_ip_db lookup verification failed")
+        if len((lk_ip.get("display") or {}).get("cards") or []) != 4:
+            raise RuntimeError("Expected 4 formatted KPI cards from enriched lookup")
 
         baseline_sample = {"127.0.0.1": {"mac": "00:00:0C:01:02:03", "os": "Linux"}}
         monitor.save_baseline(baseline_sample)
@@ -341,6 +356,7 @@ def _probe_ui_and_exporters() -> dict[str, Any]:
                 "report_html": report_html,
                 "direct_report_html": direct_report_html,
                 "ports_json": ports_json,
+                "ports_pdf": ports_pdf,
                 "sqlite_db": sqlite_file,
                 "monitor_baseline": baseline_file,
                 "monitor_events": mon_events_file,

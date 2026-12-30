@@ -1,4 +1,4 @@
-# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.0)
+# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.1)
 
 > ⚠️ ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่ได้รับอนุญาตเป็นลายลักษณ์อักษรเท่านั้น
 > 🚀 ดูแผนพัฒนาเวอร์ชันถัดไปได้ที่ [ROADMAP_v3.md](ROADMAP_v3.md) · 🔄 วิธีอัปเดตแอปผ่าน Git/GitHub ดูที่ [UPDATE_GUIDE.md](UPDATE_GUIDE.md)
@@ -32,6 +32,8 @@ NE_Scan/
 ├── main.py                 ← จุดเริ่มต้น (เมนูรวมทุกเครื่องมือ)
 ├── *.py                    ← เครื่องมือแต่ละตัว (รันเดี่ยวได้)
 ├── mac_ip_db.py            ← ฐานข้อมูลกลาง MAC/OUI & IP/CIDR
+├── ne_intel.py             ← IPinfo (4 CSV + Live) & VirusTotal v3 Intel + Local API Vault
+├── ne_pdf.py               ← Pure-Python Zero-Dep Port Scan PDF 1.4 Exporter
 ├── ne_sources.py           ← ทะเบียนแหล่งฐานข้อมูล, Update Servers & Live Reachability Checker
 ├── ne_tls.py               ← Strict TLS / CA Bundle (certifi + SSL_CERT_FILE)
 ├── lookup_tool.py          ← เครื่องมือค้นหา IP/CIDR/MAC/Vendor & อัปเดต OUI
@@ -228,6 +230,8 @@ copy scp://cisco@<server-ip>/image.bin flash:
 | Dataset / Module | อัปเดตล่าสุด | Upstream Reference Sources |
 |---|---|---|
 | **MAC / OUI & IP Intelligence** (`mac_ip_db.py`) | `2026-12` (2,070 OUIs / 69 vendors, 23 RFC ranges, 46 service ranges) | `https://standards-oui.ieee.org/oui/oui.csv` · `https://api.macvendors.com/{mac}` · `https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv` · `https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv` |
+| **IPinfo Sample Datasets** (`ne_intel.py`) | Live Download (`data/ipinfo_db/`, gitignored) | `https://ipinfo.io/data/sample/ipinfo_location.csv` · `https://ipinfo.io/data/sample/ipinfo_asn.csv` · `https://ipinfo.io/data/sample/ipinfo_privacy.csv` · `https://ipinfo.io/data/sample/company.csv` |
+| **VirusTotal & IPinfo Live APIs** (`ne_intel.py`) | Opt-in Live HTTPS (Strict TLS) | `https://ipinfo.io/{ip}/json` · `https://www.virustotal.com/api/v3/ip_addresses/{ip}` *(ตั้งค่า key เฉพาะในเครื่องผ่านปุ่ม `API Keys`, `data/api_keys.json` chmod `0600` หรือ env `NE_SCAN_IPINFO_TOKEN` / `NE_SCAN_VT_API_KEY` — ห้าม commit ขึ้น Git)* |
 | **Vulnerability & CVE Signatures** (`vuln_scanner.py`) | `2026-12` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` · `https://nvd.nist.gov/vuln/detail/` |
 | **Service & Port Registry** (`port_scanner.py`) | `2026-12` (415 service ports) | `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv` |
 | **Offline SNMP MIB Database** (`ne_toolkit/mibs.py`) | `2026-12` (20 modules / 318 OIDs) | IETF RFC MIB-II / IF-MIB / IP-MIB / BRIDGE-MIB / Cisco Enterprise MIBs |
@@ -255,8 +259,8 @@ python3 tests/verify_coverage.py                          # ตรวจว่�
 
 ## 9. ความปลอดภัยของไฟล์
 
-ไฟล์เหล่านี้ถูก `.gitignore` กันไว้ไม่ให้ commit: `credential.json`, `*.pem`, `*.log`, `logs/`, `*.json`, `*.csv` และ `*.zip`
-ห้ามแชร์ `credential.json` หรือ `server_host_key.pem` ให้คนอื่น
+ไฟล์เหล่านี้ถูก `.gitignore` กันไว้ไม่ให้ commit: `credential.json`, `api_keys.json`, `ipinfo_db/`, `*.pem`, `*.log`, `logs/`, `*.json`, `*.csv` และ `*.zip`
+ห้ามแชร์ `credential.json`, `api_keys.json` หรือ `server_host_key.pem` ให้คนอื่น
 
 ## 10. แก้ปัญหาเบื้องต้น
 

@@ -3,6 +3,25 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.1] — 2026-12-31
+
+### Added
+- **Enriched IP Intelligence (`main-all-os/ne_intel.py`)**:
+  - Added offline IPinfo 4-CSV database manager (`ipinfo_location.csv`, `ipinfo_asn.csv`, `ipinfo_privacy.csv`, `company.csv` stored in gitignored `DATA_DIR/ipinfo_db/`).
+  - Added live strict-TLS **IPinfo JSON API** and **VirusTotal v3 IP Intelligence API** integration with local-only credential vault (`DATA_DIR/api_keys.json`, `chmod 0600`, env var overrides `NE_SCAN_IPINFO_TOKEN` / `NE_SCAN_VT_API_KEY` — never committed or bundled).
+  - Added `--online` and `--update-ipinfo` options to `lookup_tool.py`.
+- **Zero-Dependency Port Scan PDF Exporter (`main-all-os/ne_pdf.py`)**:
+  - Added pure-Python multi-page PDF 1.4 report exporter (`%PDF-1.4`, KPI summary cards, risk badges, TCP/UDP tables, `xref` table) routed through `ne_paths.out_path()` for read-only CWD safety.
+  - Added `--pdf` and `-o *.pdf` support in `port_scanner.py`, **📄 Export PDF** button in the Desktop Port Scanner tab, and `.pdf` metadata preview in Native Report Viewer.
+- **External Source Registry Expansion (`main-all-os/ne_sources.py`)**:
+  - Registered token-free IPinfo sample CSV URLs and VirusTotal v3 API endpoint (`HEAD` expecting `200`/`401` when unauthenticated).
+
+### Changed
+- **Redesigned Lookup Tab Display (`main-all-os/ne_desktop/main_window.py`)**:
+  - Replaced raw key-value dump with **4 KPI summary cards**, **Summary & Details** grouped table, **Threat & Privacy (VT / IPinfo)** tab, non-blocking background lookups, **API Keys** modal dialog, and **อัปเดต IPinfo DB** button.
+  - Fixed Qt mnemonic underscore escaping (`&&`) on tab labels.
+- **Security Guards**: Added `api_keys.json` and `ipinfo_db/` exclusions to `.gitignore`, `packaging/common.py`, `scripts/verify_and_pack.py`, and `.github/workflows/ci.yml`.
+
 ## [2.7.0] — 2026-12-30
 
 ### Added

@@ -78,7 +78,7 @@ def print_db_stats():
     print(f"  Cache File        : {Colors.DIM}{OUI_CACHE_PATH}{Colors.RESET}\n")
 
 
-def handle_query(query, subnet_mask="", include_subnets=0, resolve_ptr=False):
+def handle_query(query, subnet_mask="", include_subnets=0, resolve_ptr=False, include_online=False):
     """ประมวลผลคำค้น (IP, CIDR, MAC/OUI, หรือชื่อ Vendor)"""
     text = (query or "").strip()
     if not text:
@@ -124,7 +124,8 @@ def handle_query(query, subnet_mask="", include_subnets=0, resolve_ptr=False):
         print()
 
     elif qtype == "ip":
-        info = classify_ip(text)
+        import ne_intel
+        info = ne_intel.enrich_ip(text, include_online=include_online, resolve_ptr=resolve_ptr)
         if not info["valid"]:
             print(f"  {Colors.RED}❌ Invalid IP: {text}{Colors.RESET}")
             return
@@ -135,6 +136,17 @@ def handle_query(query, subnet_mask="", include_subnets=0, resolve_ptr=False):
         print(f"  Description       : {info['description']}")
         if info["service"]:
             print(f"  Service           : {Colors.YELLOW}{info['service']}{Colors.RESET} [{info['service_category']}]")
+        if info.get("ptr_hostname"):
+            print(f"  Reverse PTR       : {info['ptr_hostname']}")
+        ip_on = info.get("ipinfo_online") or {}
+        if ip_on.get("ok"):
+            loc = ", ".join(p for p in (ip_on.get("city"), ip_on.get("region"), ip_on.get("country")) if p)
+            print(f"  IPinfo Location   : {loc or '-'} ({ip_on.get('timezone', '-')})")
+            if ip_on.get("org"):
+                print(f"  IPinfo Org / ASN  : {ip_on['org']}")
+        vt = info.get("virustotal") or {}
+        if vt.get("ok"):
+            print(f"  VirusTotal        : {vt['verdict']} ({vt['malicious']}/{vt['total_engines']} malicious, rep {vt['reputation']})")
         print(f"  Public / Bogon    : {'Yes' if info['is_public'] else 'No'} / {'Yes' if info['is_bogon'] else 'No'}")
         print()
 
@@ -182,6 +194,19 @@ def run_update_oui():
         return 1
 
 
+def run_update_ipinfo():
+    """อัปเดตฐานข้อมูล IPinfo sample CSV (4 ไฟล์) พร้อมจัดการข้อผิดพลาด"""
+    import ne_intel
+    print(f"\n{Colors.CYAN}  ⬇️  กำลังดาวน์โหลดฐานข้อมูล IPinfo (location/asn/privacy/company)...{Colors.RESET}")
+    try:
+        res = ne_intel.download_ipinfo_databases()
+        print(f"  {Colors.GREEN}✅ อัปเดตสำเร็จ: {res['total_rows']:,} แถว บันทึกที่ {res['dir']}{Colors.RESET}\n")
+        return 0
+    except Exception as e:
+        print(f"  {Colors.RED}❌ อัปเดต IPinfo ไม่สำเร็จ: {e}{Colors.RESET}\n")
+        return 1
+
+
 def interactive_loop():
     """โหมดค้นหาแบบโต้ตอบ"""
     print(f"\n{Colors.CYAN}{Colors.BOLD}  🔎 NE_Scan Lookup Tool {format_version_banner()} (DB {DB_UPDATED}){Colors.RESET}")
@@ -211,8 +236,10 @@ def main(argv=None):
     parser.add_argument("--mask", default="", help="Subnet Mask แยก (เช่น 255.255.255.0 หรือ /24)")
     parser.add_argument("--vlsm", type=int, default=0, help="แบ่ง VLSM เป็นจำนวน Subnet ย่อย (>=2)")
     parser.add_argument("--ptr", action="store_true", help="ค้นหาชื่อ Reverse DNS PTR ด้วย")
+    parser.add_argument("--online", action="store_true", help="ดึงข้อมูลละเอียดจาก IPinfo และ VirusTotal API")
     parser.add_argument("--stats", action="store_true", help="แสดงสถิติฐานข้อมูล OUI/IP")
     parser.add_argument("--update-oui", action="store_true", help="ดาวน์โหลด IEEE OUI CSV Cache ล่าสุด")
+    parser.add_argument("--update-ipinfo", action="store_true", help="ดาวน์โหลด IPinfo 4-CSV sample DB")
     args = parser.parse_args(argv)
 
     if args.stats:
@@ -223,13 +250,19 @@ def main(argv=None):
         if rc != 0:
             sys.exit(rc)
         return
+    if args.update_ipinfo:
+        rc = run_update_ipinfo()
+        if rc != 0:
+            sys.exit(rc)
+        return
     if args.query:
-        if args.mask or args.vlsm or args.ptr:
+        if args.mask or args.vlsm or args.ptr or args.online:
             handle_query(
                 args.query,
                 subnet_mask=args.mask,
                 include_subnets=args.vlsm,
                 resolve_ptr=args.ptr,
+                include_online=args.online,
             )
         else:
             handle_query(args.query)

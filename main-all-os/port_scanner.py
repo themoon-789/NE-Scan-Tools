@@ -963,9 +963,18 @@ def run_udp_scan(ip, timeout=2):
     return sorted(results, key=lambda x: x['port'])
 
 
-def export_results(ip, results, filename):
-    """บันทึกผลลัพธ์เป็น CSV หรือ JSON"""
+def export_results(ip, results, filename, udp_results=None, preset=""):
+    """บันทึกผลลัพธ์เป็น CSV, JSON หรือ PDF"""
     filename = out_path(filename)
+    if filename.lower().endswith('.pdf'):
+        import ne_pdf
+        return ne_pdf.export_port_scan_pdf(
+            ip,
+            results,
+            filename,
+            udp_results=udp_results,
+            preset=preset,
+        )
     if filename.endswith('.json'):
         data = {
             "target": ip,
@@ -1230,7 +1239,12 @@ def cli_mode(args):
     if args.output:
         for t, results in all_results.items():
             if results:
-                export_results(t, results, args.output)
+                export_results(t, results, args.output, preset=args.ports or "common")
+    if getattr(args, "pdf", None):
+        for t, results in all_results.items():
+            pdf_name = args.pdf if args.pdf != "__AUTO__" else f"port_scan_{t.replace(':', '_')}.pdf"
+            pdf_path = export_results(t, results, pdf_name, preset=args.ports or "common")
+            print(f"\n{Colors.GREEN}  📄 PDF Report saved: {pdf_path}{Colors.RESET}")
 
 
 def main():
@@ -1261,7 +1275,8 @@ Port Presets:
     )
     parser.add_argument('-t', '--target', help='Target IP(s) - comma separated or range')
     parser.add_argument('-p', '--ports', help='Ports to scan (e.g., 80,443 or 1-1000 or camera)')
-    parser.add_argument('-o', '--output', help='Output file (CSV or JSON)')
+    parser.add_argument('-o', '--output', help='Output file (CSV, JSON, or PDF)')
+    parser.add_argument('--pdf', nargs='?', const='__AUTO__', default=None, help='Export port scan report as PDF')
     parser.add_argument('--timeout', type=float, default=1.5, help='Timeout per port (default: 1.5s)')
     parser.add_argument('--threads', type=int, default=200, help='Max threads (default: 200)')
 

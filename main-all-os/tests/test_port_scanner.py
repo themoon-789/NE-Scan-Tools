@@ -104,7 +104,10 @@ class TestPortScanner(unittest.TestCase):
         with temp_cwd() as tmp, suppress_output():
             ps.export_results("192.168.1.1", sample, str(tmp / "p.json"))
             ps.export_results("192.168.1.1", sample, str(tmp / "p"))
+            pdf_out = ps.export_results("192.168.1.1", sample, str(tmp / "p.pdf"), preset="quick")
             self.assertTrue((tmp / "p.json").exists())
+            self.assertTrue(pdf_out.endswith(".pdf"))
+            self.assertTrue(open(pdf_out, "rb").read().startswith(b"%PDF-1.4"))
             csv_txt = (tmp / "p.csv").read_text(encoding="utf-8")
             self.assertIn("'+HTTP", csv_txt)
             self.assertIn("'=HYPERLINK", csv_txt)
@@ -116,14 +119,15 @@ class TestPortScanner(unittest.TestCase):
             self.assertEqual(ps._csv_safe(""), "")
             ps.show_port_menu()
 
-        # cli_mode + main
+        # cli_mode + main (with --pdf)
         with temp_cwd() as tmp, \
-             mock.patch.object(sys, "argv", ["port_scanner.py", "-t", "192.168.1.1", "-p", "quick", "-o", str(tmp / "cli.json")]), \
+             mock.patch.object(sys, "argv", ["port_scanner.py", "-t", "192.168.1.1", "-p", "quick", "-o", str(tmp / "cli.json"), "--pdf", str(tmp / "cli.pdf")]), \
              mock.patch("port_scanner.print_banner"), \
              mock.patch("port_scanner.run_port_scan", return_value=sample), \
              suppress_output():
             ps.main()
             self.assertTrue((tmp / "cli.json").exists())
+            self.assertTrue((tmp / "cli.pdf").exists())
 
         # cli_mode with other presets
         for preset in ("camera", "web", "common", "db", "remote"):

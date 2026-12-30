@@ -18,6 +18,10 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
+    QDialogButtonBox,
+    QFileDialog,
+    QFormLayout,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -37,6 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 import mac_ip_db
+import ne_paths
 import ne_version
 import updater
 from ne_desktop.report_viewer import NativeReportViewerWidget
@@ -65,6 +70,8 @@ from ne_desktop.widgets import (
 from ne_desktop.workers import (
     FunctionWorker,
     TERMINAL_TOOLS,
+    export_port_scan_pdf_task,
+    get_api_key_status_task,
     get_system_status,
     open_in_terminal,
     perform_lookup,
@@ -74,7 +81,9 @@ from ne_desktop.workers import (
     run_quick_full_scan_task,
     run_vuln_scan_task,
     run_windows_audit_task,
+    save_api_keys_task,
     save_network_scan_csv,
+    update_ipinfo_db_task,
 )
 
 
@@ -88,6 +97,7 @@ class NEScanMainWindow(QMainWindow):
         self._active_workers: list[FunctionWorker] = []
         self._force_quit = False
         self._last_net_results: list[dict[str, Any]] = []
+        self._last_port_scan: dict[str, Any] = {}
 
         settings = load_ui_settings()
         self._theme_mode = initial_theme or str(settings.get("theme", "system"))
@@ -541,7 +551,8 @@ class NEScanMainWindow(QMainWindow):
         self.port_udp = QCheckBox("รวม UDP Scan")
         btn = QPushButton("เริ่มสแกน")
         btn.setObjectName("PrimaryBtn")
-        for w in (self.port_target, self.port_preset, self.port_custom, self.port_udp, btn):
+        self.port_pdf_btn = QPushButton("📄 Export PDF")
+        for w in (self.port_target, self.port_preset, self.port_custom, self.port_udp, btn, self.port_pdf_btn):
             row.addWidget(w)
         lay.addWidget(card)
         self.port_msg = QLabel("พร้อมสแกน")
@@ -554,6 +565,7 @@ class NEScanMainWindow(QMainWindow):
         tabs.addTab(self.udp_table, "UDP Ports")
         lay.addWidget(tabs, 1)
         btn.clicked.connect(self._run_port_scan)
+        self.port_pdf_btn.clicked.connect(lambda: self._export_port_pdf())
         return page
 
     def _run_port_scan(self) -> None:
@@ -569,9 +581,31 @@ class NEScanMainWindow(QMainWindow):
         )
 
     def _on_port_done(self, res: dict[str, Any]) -> None:
+        self._last_port_scan = dict(res)
         self.port_table.set_rows(res.get("results") or [])
         self.udp_table.set_rows(res.get("udp_results") or [])
         self.port_msg.setText(f"✅ พบ TCP {res.get('count', 0)} พอร์ต" + (f" / UDP {res.get('udp_count', 0)} พอร์ต" if "udp_count" in res else ""))
+
+    def _export_port_pdf(self, out_path: str | None = None) -> str:
+        if not self._last_port_scan:
+            self.port_msg.setText("⚠️ กรุณาสแกนพอร์ตก่อนส่งออก PDF")
+            return ""
+        target = out_path
+        if not target:
+            ne_paths.ensure_dir(ne_paths.OUTPUT_DIR)
+            default_pdf = os.path.join(ne_paths.OUTPUT_DIR, "port_scan_report.pdf")
+            target, _ = QFileDialog.getSaveFileName(self, "Export Port Scan PDF", default_pdf, "PDF Files (*.pdf)")
+        if not target:
+            return ""
+        res = export_port_scan_pdf_task(
+            self._last_port_scan.get("target") or self.port_target.text().strip() or "target",
+            self._last_port_scan.get("results") or [],
+            udp_results=self._last_port_scan.get("udp_results"),
+            preset=str(self._last_port_scan.get("preset") or self.port_preset.currentText()),
+            output_path=target,
+        )
+        self.port_msg.setText(f"✅ บันทึก PDF แล้ว: {res['file']}")
+        return str(res["path"])
 
     def _build_security_tab(self) -> QWidget:
         page = QWidget()
@@ -617,54 +651,152 @@ class NEScanMainWindow(QMainWindow):
     def _build_lookup_tab(self) -> QWidget:
         page = QWidget()
         lay = QVBoxLayout(page)
-        t = QLabel("🔎 IP / MAC / OUI / VLSM Lookup")
+        t = QLabel("🔎 IP / MAC / OUI / VLSM & Threat Intelligence Lookup")
         t.setObjectName("PageTitle")
         lay.addWidget(t)
+
         card = QFrame()
         card.setObjectName("Card")
-        row = QHBoxLayout(card)
+        c_lay = QVBoxLayout(card)
+        c_lay.setSpacing(8)
+        r1 = QHBoxLayout()
         self.lk_query = QLineEdit()
         self.lk_query.setPlaceholderText("8.8.8.8 / 192.168.10.0/26 / BC:24:11:01:02:03 / ubiquiti")
         self.lk_mask = QLineEdit()
         self.lk_mask.setPlaceholderText("Subnet Mask (optional)")
+        self.lk_mask.setMaximumWidth(180)
         self.lk_vlsm = QSpinBox()
         self.lk_vlsm.setRange(0, 64)
-        self.lk_ptr = QCheckBox("Reverse PTR")
-        btn = QPushButton("ค้นหา")
+        self.lk_vlsm.setPrefix("VLSM: ")
+        btn = QPushButton("🔍 ค้นหา")
         btn.setObjectName("PrimaryBtn")
-        btn_oui = QPushButton("อัปเดต IEEE OUI")
-        for w in (self.lk_query, self.lk_mask, self.lk_vlsm, self.lk_ptr, btn, btn_oui):
-            row.addWidget(w)
+        for w in (self.lk_query, self.lk_mask, self.lk_vlsm, btn):
+            r1.addWidget(w)
+
+        r2 = QHBoxLayout()
+        self.lk_ptr = QCheckBox("Reverse PTR")
+        self.lk_online = QCheckBox("🌐 เช็คละเอียด Online (IPinfo + VirusTotal)")
+        btn_keys = QPushButton("🔑 API Keys")
+        btn_ipinfo = QPushButton("⬇️ อัปเดต IPinfo DB")
+        btn_oui = QPushButton("⬇️ อัปเดต IEEE OUI")
+        r2.addWidget(self.lk_ptr)
+        r2.addWidget(self.lk_online)
+        r2.addStretch()
+        r2.addWidget(btn_keys)
+        r2.addWidget(btn_ipinfo)
+        r2.addWidget(btn_oui)
+        c_lay.addLayout(r1)
+        c_lay.addLayout(r2)
         lay.addWidget(card)
-        self.lk_msg = QLabel("พร้อมค้นหา")
+
+        self.lk_msg = QLabel("พร้อมค้นหา — รองรับฐานข้อมูล OUI, IPinfo (4 CSV + Live) และ VirusTotal v3")
         self.lk_msg.setObjectName("StatusBanner")
         lay.addWidget(self.lk_msg)
-        self.lk_table = ResultsTableWidget("ผลลัพธ์")
+
+        kpi_row = QHBoxLayout()
+        kpi_row.setSpacing(10)
+        self._lk_cards: list[tuple[QLabel, QLabel, QLabel]] = []
+        for default_lbl in ("IP / QUERY", "LOCATION / NETWORK", "ASN / ORGANIZATION", "THREAT VERDICT"):
+            sc = QFrame()
+            sc.setObjectName("SubCard")
+            sl = QVBoxLayout(sc)
+            sl.setContentsMargins(12, 10, 12, 10)
+            lbl_t = QLabel(default_lbl)
+            lbl_t.setObjectName("StatLabel")
+            lbl_v = QLabel("-")
+            lbl_v.setObjectName("StatValue")
+            lbl_s = QLabel("-")
+            lbl_s.setObjectName("StatSub")
+            sl.addWidget(lbl_t)
+            sl.addWidget(lbl_v)
+            sl.addWidget(lbl_s)
+            kpi_row.addWidget(sc, 1)
+            self._lk_cards.append((lbl_t, lbl_v, lbl_s))
+        lay.addLayout(kpi_row)
+
+        self.lk_table = ResultsTableWidget("สรุปรายละเอียด (Grouped Summary)")
+        self.lk_intel_table = ResultsTableWidget("Threat & Privacy Intelligence (VirusTotal / IPinfo)")
         self.vlsm_table = ResultsTableWidget("VLSM Child Subnets")
         tabs = QTabWidget()
-        tabs.addTab(self.lk_table, "Details")
+        tabs.addTab(self.lk_table, "Summary && Details")
+        tabs.addTab(self.lk_intel_table, "Threat && Privacy (VT / IPinfo)")
         tabs.addTab(self.vlsm_table, "VLSM Subnets")
         lay.addWidget(tabs, 1)
 
         btn.clicked.connect(self._run_lookup)
         self.lk_query.returnPressed.connect(self._run_lookup)
+        btn_keys.clicked.connect(self._open_api_keys_dialog)
+        btn_ipinfo.clicked.connect(lambda: self._submit(update_ipinfo_db_task, lambda r: self.lk_msg.setText(f"✅ อัปเดต IPinfo DB สำเร็จ {r['total_rows']:,} แถว (4 ไฟล์)"), lambda e: self.lk_msg.setText(f"❌ {e}")))
         btn_oui.clicked.connect(lambda: self._submit(mac_ip_db.update_oui_cache, lambda r: self.lk_msg.setText(f"✅ อัปเดตสำเร็จ {r[0]:,} OUIs"), lambda e: self.lk_msg.setText(f"❌ {e}")))
         return page
 
     def _run_lookup(self) -> None:
-        res = perform_lookup(self.lk_query.text(), self.lk_mask.text(), self.lk_vlsm.value(), self.lk_ptr.isChecked())
+        query = self.lk_query.text().strip()
+        if not query:
+            self.lk_msg.setText("❌ กรุณาระบุ IP, CIDR, MAC/OUI หรือชื่อ Vendor")
+            return
+        online = self.lk_online.isChecked()
+        self.lk_msg.setText("⏳ กำลังค้นหา" + (" (รวม IPinfo + VirusTotal)..." if online else "..."))
+        self._submit(
+            perform_lookup,
+            self._on_lookup_done,
+            lambda e: self.lk_msg.setText(f"❌ {e}"),
+            query,
+            self.lk_mask.text(),
+            self.lk_vlsm.value(),
+            self.lk_ptr.isChecked(),
+            online,
+        )
+
+    def _on_lookup_done(self, res: dict[str, Any]) -> None:
         if not res.get("ok"):
             self.lk_msg.setText(f"❌ {res.get('error', 'ไม่พบข้อมูล')}")
             return
-        self.lk_msg.setText(f"✅ ประเภท: {res['type'].upper()}")
-        if res["type"] == "vendor":
-            self.lk_table.set_rows(res["data"]["matches"])
-            self.vlsm_table.set_rows([])
-        else:
-            vlsm = res["data"].get("vlsm_subnets") or []
-            kv = [{"field": k, "value": str(v)} for k, v in res["data"].items() if k != "vlsm_subnets"]
-            self.lk_table.set_rows(kv, columns=["field", "value"])
-            self.vlsm_table.set_rows(vlsm)
+        display = res.get("display") or {}
+        cards = display.get("cards") or []
+        for idx, (lbl_t, lbl_v, lbl_s) in enumerate(self._lk_cards):
+            if idx < len(cards):
+                lbl_t.setText(str(cards[idx].get("label", "-")))
+                lbl_v.setText(str(cards[idx].get("value", "-")))
+                lbl_s.setText(str(cards[idx].get("sub", "-")))
+        detail_rows = display.get("detail_rows") or []
+        intel_rows = display.get("intel_rows") or []
+        self.lk_table.set_rows(detail_rows, columns=["category", "field", "value"])
+        self.lk_intel_table.set_rows(intel_rows, columns=["source", "field", "value", "status"])
+        self.vlsm_table.set_rows((res.get("data") or {}).get("vlsm_subnets") or [])
+        extra = " · Online Intel" if self.lk_online.isChecked() and res.get("type") == "ip" else ""
+        self.lk_msg.setText(f"✅ ประเภท: {res['type'].upper()}{extra} ({len(detail_rows)} รายการ)")
+
+    def _open_api_keys_dialog(self) -> bool:
+        st = get_api_key_status_task()
+        dlg = QDialog(self)
+        dlg.setWindowTitle("API Keys (Local Only — Gitignored)")
+        dlg.setMinimumWidth(460)
+        form = QFormLayout(dlg)
+        info_lbl = QLabel(f"เก็บเฉพาะในเครื่อง: {st['keys_file']}\n(ไม่ถูกบันทึกขึ้น Git หรือ bundled ในแอป)")
+        info_lbl.setObjectName("MutedText")
+        info_lbl.setWordWrap(True)
+        form.addRow(info_lbl)
+        ipinfo_edit = QLineEdit()
+        ipinfo_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        ipinfo_edit.setPlaceholderText(st["ipinfo_masked"] or "ยังไม่ได้ตั้งค่า IPinfo token")
+        vt_edit = QLineEdit()
+        vt_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        vt_edit.setPlaceholderText(st["virustotal_masked"] or "ยังไม่ได้ตั้งค่า VirusTotal API key")
+        form.addRow("IPinfo Token", ipinfo_edit)
+        form.addRow("VirusTotal API Key", vt_edit)
+        btns = QDialogButtonBox(QDialogButtonBox.StandardButton.Save | QDialogButtonBox.StandardButton.Cancel)
+        btns.accepted.connect(dlg.accept)
+        btns.rejected.connect(dlg.reject)
+        form.addRow(btns)
+        if dlg.exec() != QDialog.DialogCode.Accepted:
+            return False
+        save_api_keys_task(
+            ipinfo_token=ipinfo_edit.text().strip() or None,
+            virustotal_api_key=vt_edit.text().strip() or None,
+        )
+        self.lk_msg.setText("✅ บันทึก API Keys ภายในเครื่องเรียบร้อยแล้ว")
+        return True
 
     def _build_services_tab(self) -> QWidget:
         page = QWidget()

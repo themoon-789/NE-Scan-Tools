@@ -24,6 +24,8 @@ class TestIntegrationHygiene(unittest.TestCase):
             "main-all-os/extras/CiscoIOS_v0.6/resources/devices_ip.txt",
             "logs",
             "credential.json",
+            "api_keys.json",
+            "ipinfo_db/ipinfo_location.csv",
             "logs/runtime.log",
             "session-logs/session1.log",
             "baseline/device.json",
@@ -96,7 +98,7 @@ sys.path.insert(0, str(repo.parent / "packaging" / "macos"))
 sys.path.insert(0, str(repo.parent / "packaging" / "windows"))
 
 root_modules = [
-    "ne_paths", "ne_sources", "ne_tls", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_desktop", "app_launcher",
+    "ne_paths", "ne_sources", "ne_tls", "ne_intel", "ne_pdf", "ne_version", "mac_ip_db", "lookup_tool", "updater", "ne_scan_desktop", "app_launcher",
     "build_mac_app", "build_win_exe",
     "main", "network_scanner", "port_scanner", "vuln_scanner",
     "net_device_audit", "windows_audit", "monitor", "report_generator",

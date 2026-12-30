@@ -49,6 +49,7 @@ EXCLUDED_DIRS = {"tests", ".git", "__pycache__", ".venv", "venv", "NE_Scan.app",
 
 SENSITIVE_FILE_RE = re.compile(
     r"(^|/)credential\.json$|(^|/)remoteServer\.json$|(^|/)devices_ip\.txt$|"
+    r"(^|/)api_keys\.json$|"
     r"(^|/)deploy_commands\.txt$|(^|/)id_rsa$|(^|/)id_ed25519$|"
     r"\.(pem|log|key|state|p12|pfx|db|sqlite|sqlite-[a-z]+)$"
 )
@@ -60,6 +61,7 @@ LEAK_EXACT_NAMES = {
     "devices_ip.txt",
     "deploy_commands.txt",
     "oui_cache.json",
+    "api_keys.json",
     "gui_server.state",
     "gui_launch.log",
     "monitor_baseline.json",

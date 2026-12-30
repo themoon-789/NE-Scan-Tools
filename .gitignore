@@ -48,6 +48,9 @@ dist/
 # ─── Sensitive / runtime files ───────────────────────────────────────
 monitor_baseline.json
 oui_cache.json
+api_keys.json
+**/api_keys.json
+ipinfo_db/
 credential.json
 **/credential.json
 remoteServer.json

@@ -25,7 +25,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 ---
 
-# NE_Scan — All-OS Network Security Toolkit (v2.7.0)
+# NE_Scan — All-OS Network Security Toolkit (v2.7.1)
 
 [![CI](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml/badge.svg)](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -109,11 +109,11 @@ sudo python3 main-all-os/network_mapper.py -t 192.168.1.0/24 --name Office-LAN -
 ## ครบทุกเครื่องมือในที่เดียว
 
 - **Network Discovery & OS Fingerprinting** (`network_scanner.py`) — ค้นหาอุปกรณ์ใน subnet พร้อม IP, MAC, Vendor, ประเภทอุปกรณ์ และ OS
-- **TCP/UDP Port & Banner Scanner** (`port_scanner.py`) — ตรวจจับ 415 service ports รวมถึงพอร์ตยุคใหม่ (`Proxmox`, `Ollama`, `Tailscale`, `WireGuard`, `OpenTelemetry`, `Cloudflare-Tunnel`, `MQTTS`)
+- **TCP/UDP Port & Banner Scanner + PDF Report** (`port_scanner.py`, `ne_pdf.py`) — ตรวจจับ 415 service ports พร้อมพอร์ตยุคใหม่ และส่งออกรายงาน **PDF 1.4 (`--pdf` / ปุ่ม Export PDF)** แบบ Zero-Dependency
 - **Vulnerability Scanner** (`vuln_scanner.py`) — ตรวจ Default Credentials, Security Headers, SSL/TLS, RTSP และ CVEs (Cisco IOS XE/ISE/ASA, FortiOS, PAN-OS, Ivanti, Hikvision, Dahua, OpenSSH, Apache Tomcat)
 - **Network Device & Windows Audit** (`net_device_audit.py`, `windows_audit.py`) — ตรวจ Router/Switch/Firewall และตรวจสอบ Windows Hardening
 - **Continuous Monitor & Broadcast Alert** (`monitor.py`, `bcast_simple.py`, `broadcast_monitor.py`) — เฝ้าระวังอุปกรณ์เข้า/ออก Real-time และตรวจจับ Broadcast Storm / ARP Flood
-- **IP / MAC / OUI / Subnet Lookup** (`lookup_tool.py`, `mac_ip_db.py`) — ฐานข้อมูลกลาง 2,070 OUI / 69 vendors (December 2026) รองรับ MAC แบบ Cisco dotted, IPv4/IPv6 RFC, Wildcard Mask และ `--update-oui`
+- **IP / MAC / OUI / Threat Intel Lookup** (`lookup_tool.py`, `mac_ip_db.py`, `ne_intel.py`) — ฐานข้อมูลกลาง 2,070 OUI / 69 vendors (December 2026), **IPinfo 4-CSV Offline DB**, และ opt-in **IPinfo Live / VirusTotal v3** (เก็บ API keys เฉพาะในเครื่อง `data/api_keys.json` gitignored `0600`) พร้อมการ์ด 4 KPI และแท็บ Threat & Privacy ในแอป
 - **HTML Dashboard Report** (`report_generator.py`) — แปลง JSON ผลสแกนเป็นรายงาน HTML แบบ Interactive ได้ในคลิกเดียว
 - **Cisco IOS Toolkit & SCP/SFTP Server** (`extras/CiscoIOS_v0.6/`, `extras/siraspaces/scp_server.py`) — จัดการ Baseline, Upgrade, ACL, Monitor และรับ-ส่งไฟล์ IOS/IOS-XE/NX-OS
 - **NE_Scan Engineering Toolkit** (`ne_toolkit/` & `toolkit_cli.py`) — ชุดเครื่องมือวิศวกรรมเครือข่ายแบบ Zero-dependency รวม **SNMPv1/v2c/v3 + Offline MIB DB** (`20` โมดูล / `318` OIDs), **Switch Port Mapper** (รองรับ Cisco `@vlan`), **Router Subnet List**, **DNS Structure / Audit / WHOIS**, **SQLite IPAM** (`data/ne_scan.sqlite`), **Syslog / SNMP Trap / NetFlow v5** collectors, **TFTP Server**, **Config Diff / Archive**, **Wake-on-LAN**, **Cisco Type-7**, **All-OS Ping RTT/Jitter & Traceroute** พร้อมกราฟ SVG ใน Native Desktop App
