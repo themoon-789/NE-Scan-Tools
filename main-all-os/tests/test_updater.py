@@ -115,9 +115,31 @@ class TestUpdater(unittest.TestCase):
 
         self.assertTrue(updater.is_trusted_remote("https://github.com/themoon-789/NE-Scan-Tools.git"))
         self.assertTrue(updater.is_trusted_remote("https://themoon-789@github.com/themoon-789/NE-Scan-Tools.git"))
+        self.assertTrue(updater.is_trusted_remote("ssh://git@github.com/themoon-789/NE-Scan-Tools.git"))
         self.assertTrue(updater.is_trusted_remote("git@github.com:themoon-789/NE-Scan-Tools.git"))
-        self.assertFalse(updater.is_trusted_remote("https://github.com/evil-fork/NE-Scan-Tools.git"))
-        self.assertFalse(updater.is_trusted_remote(""))
+        for bad_remote in (
+            "https://github.com/evil-fork/NE-Scan-Tools.git",
+            "http://github.com/themoon-789/NE-Scan-Tools.git",
+            "https://github.com/themoon-789/NE-Scan-Tools.git extra",
+            "",
+        ):
+            with self.subTest(bad_remote=bad_remote):
+                self.assertFalse(updater.is_trusted_remote(bad_remote))
+
+        for bad_repo in ("../evil", "themoon-789/../other", "onlyowner", "themoon-789/repo?x=1"):
+            with self.subTest(bad_repo=bad_repo):
+                self.assertFalse(updater._is_valid_repo(bad_repo))
+                res_bad = updater.check_github_update(repo=bad_repo)
+                self.assertFalse(res_bad["ok"])
+                self.assertIn("Invalid repository", res_bad["error"])
+
+        for bad_branch in ("-evil", "../main", "main/", "/main", "main;id", ""):
+            with self.subTest(bad_branch=bad_branch):
+                self.assertFalse(updater._is_valid_branch(bad_branch))
+                res_chk = updater.check_github_update(branch=bad_branch)
+                self.assertFalse(res_chk["ok"])
+                res_app = updater.apply_git_update(branch=bad_branch)
+                self.assertFalse(res_app["ok"])
         self.assertFalse(updater.is_trusted_remote(None))
 
         local_ok = {

@@ -15,6 +15,7 @@ Usage:
 
 from ne_paths import out_path, find_inputs
 from ne_version import APP_VERSION, format_version_banner
+import csv
 import socket
 import sys
 import time
@@ -680,24 +681,43 @@ def parse_ports(port_str):
     return sorted(ports)
 
 
+def _csv_safe(value):
+    """ป้องกัน CSV Formula Injection (prefix '=','+','-','@','\\t','\\r','\\n' หรือ leading whitespace ก่อน formula char)"""
+    text = "" if value is None else str(value)
+    if not text:
+        return text
+    stripped = text.lstrip(" \t\r\n")
+    if text[0] in ("\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
 def parse_targets(target_str):
     """แปลง input เป้าหมาย ให้เป็น list ของ IP"""
     ips = []
     parts = target_str.split(',')
     for part in parts:
         part = part.strip()
-        if '-' in part and not '/' in part:
+        if not part:
+            continue
+        if '-' in part and '/' not in part:
             # Range: 192.168.1.1-10
             try:
                 base_and_start, end = part.rsplit('-', 1)
-                octets = base_and_start.split('.')
-                if len(octets) == 4:
-                    base = '.'.join(octets[:3])
-                    start = int(octets[3])
+                octets_str = base_and_start.split('.')
+                if len(octets_str) == 4 and all(o.isdigit() for o in octets_str) and end.isdigit():
+                    octets = [int(o) for o in octets_str]
                     end_num = int(end)
+                    if any(o < 0 or o > 255 for o in octets) or end_num < 0 or end_num > 255:
+                        print(f"{Colors.RED}  ❌ Invalid IPv4 range (octets must be 0-255): {part}{Colors.RESET}")
+                        continue
+                    start = octets[3]
+                    if start > end_num:
+                        print(f"{Colors.RED}  ❌ Invalid IP range (start > end): {part}{Colors.RESET}")
+                        continue
+                    base = '.'.join(str(o) for o in octets[:3])
                     for i in range(start, end_num + 1):
-                        if 0 <= i <= 255:
-                            ips.append(f"{base}.{i}")
+                        ips.append(f"{base}.{i}")
                 else:
                     ips.append(part)
             except (ValueError, IndexError):
@@ -712,6 +732,11 @@ def parse_targets(target_str):
             except ValueError:
                 ips.append(part)
         else:
+            dot_parts = part.split('.')
+            if len(dot_parts) == 4 and all(p.isdigit() for p in dot_parts):
+                if any(int(p) < 0 or int(p) > 255 for p in dot_parts):
+                    print(f"{Colors.RED}  ❌ Invalid IPv4 address (octets must be 0-255): {part}{Colors.RESET}")
+                    continue
             ips.append(part)
     return ips
 
@@ -944,11 +969,17 @@ def export_results(ip, results, filename):
     else:
         if not filename.endswith('.csv'):
             filename += '.csv'
-        with open(filename, 'w', encoding='utf-8') as f:
-            f.write("Target,Port,State,Service,Banner\n")
+        with open(filename, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["Target", "Port", "State", "Service", "Banner"])
             for r in results:
-                banner = r['banner'].replace('"', '""') if r['banner'] else ""
-                f.write(f'{ip},{r["port"]},{r["state"]},{r["service"]},"{banner}"\n')
+                writer.writerow([
+                    _csv_safe(ip),
+                    r["port"],
+                    _csv_safe(r["state"]),
+                    _csv_safe(r["service"]),
+                    _csv_safe(r.get("banner") or ""),
+                ])
 
     print(f"\n{Colors.GREEN}  ✅ ผลลัพธ์ถูกบันทึกไปที่: {filename}{Colors.RESET}")
 
@@ -1122,12 +1153,18 @@ def interactive_mode():
                 else:
                     if not filename.endswith('.csv'):
                         filename += '.csv'
-                    with open(filename, 'w', encoding='utf-8') as f:
-                        f.write("Target,Port,State,Service,Banner\n")
+                    with open(filename, 'w', encoding='utf-8', newline='') as f:
+                        writer = csv.writer(f)
+                        writer.writerow(["Target", "Port", "State", "Service", "Banner"])
                         for t, results in all_results.items():
                             for r in results:
-                                banner = r['banner'].replace('"', '""') if r['banner'] else ""
-                                f.write(f'{t},{r["port"]},{r["state"]},{r["service"]},"{banner}"\n')
+                                writer.writerow([
+                                    _csv_safe(t),
+                                    r["port"],
+                                    _csv_safe(r["state"]),
+                                    _csv_safe(r["service"]),
+                                    _csv_safe(r.get("banner") or ""),
+                                ])
                     print(f"\n{Colors.GREEN}  ✅ ผลลัพธ์ถูกบันทึกไปที่: {filename}{Colors.RESET}")
 
         # ถามว่าจะสแกนต่อหรือไม่

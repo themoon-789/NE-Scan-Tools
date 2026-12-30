@@ -21,6 +21,7 @@ Usage:
 
 from ne_paths import out_path, find_inputs
 from ne_version import APP_VERSION, format_version_banner
+import csv
 import socket
 import ssl
 import sys
@@ -432,11 +433,10 @@ def print_severity(severity, text):
 def is_port_open(ip, port, timeout=2):
     """เช็คว่า port เปิดหรือไม่"""
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        result = sock.connect_ex((ip, port))
-        sock.close()
-        return result == 0
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            result = sock.connect_ex((ip, port))
+            return result == 0
     except Exception:
         return False
 
@@ -444,23 +444,22 @@ def is_port_open(ip, port, timeout=2):
 def get_banner(ip, port, timeout=3):
     """ดึง banner จาก port"""
     try:
-        sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.settimeout(timeout)
-        sock.connect((ip, port))
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+            sock.settimeout(timeout)
+            sock.connect((ip, port))
 
-        http_ports = [80, 81, 82, 83, 84, 85, 443, 888, 8000, 8001, 8008, 8080,
-                      8081, 8082, 8088, 8443, 8554, 8888, 9000, 9090]
+            http_ports = [80, 81, 82, 83, 84, 85, 443, 888, 8000, 8001, 8008, 8080,
+                          8081, 8082, 8088, 8443, 8554, 8888, 9000, 9090]
 
-        if port in http_ports:
-            sock.sendall(f"GET / HTTP/1.1\r\nHost: {ip}\r\nConnection: close\r\n\r\n".encode())
-        elif port == 554:
-            sock.sendall(f"OPTIONS rtsp://{ip} RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
-        else:
-            pass  # จะ recv banner ที่ server ส่งมาเอง
+            if port in http_ports:
+                sock.sendall(f"GET / HTTP/1.1\r\nHost: {ip}\r\nConnection: close\r\n\r\n".encode())
+            elif port == 554:
+                sock.sendall(f"OPTIONS rtsp://{ip} RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
+            else:
+                pass  # จะ recv banner ที่ server ส่งมาเอง
 
-        data = sock.recv(2048)
-        sock.close()
-        return data.decode('utf-8', errors='ignore')
+            data = sock.recv(2048)
+            return data.decode('utf-8', errors='ignore')
     except Exception:
         return ""
 
@@ -670,17 +669,16 @@ def check_default_credentials(ip, open_ports, findings):
             seen.add(key)
             checked += 1
             try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(3)
-                sock.connect((ip, 554))
-                # DESCRIBE with auth
-                cred_b64 = base64.b64encode(f"{username}:{password}".encode()).decode()
-                req = (f"DESCRIBE rtsp://{ip}:554/ RTSP/1.0\r\n"
-                       f"CSeq: 2\r\n"
-                       f"Authorization: Basic {cred_b64}\r\n\r\n")
-                sock.sendall(req.encode())
-                resp = sock.recv(1024).decode('utf-8', errors='ignore')
-                sock.close()
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(3)
+                    sock.connect((ip, 554))
+                    # DESCRIBE with auth
+                    cred_b64 = base64.b64encode(f"{username}:{password}".encode()).decode()
+                    req = (f"DESCRIBE rtsp://{ip}:554/ RTSP/1.0\r\n"
+                           f"CSeq: 2\r\n"
+                           f"Authorization: Basic {cred_b64}\r\n\r\n")
+                    sock.sendall(req.encode())
+                    resp = sock.recv(1024).decode('utf-8', errors='ignore')
 
                 if "200 OK" in resp:
                     disp_pass = password if password else "(empty)"
@@ -705,11 +703,10 @@ def check_default_credentials(ip, open_ports, findings):
         for username, password in ssh_creds:
             checked += 1
             try:
-                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                sock.settimeout(3)
-                sock.connect((ip, 22))
-                banner = sock.recv(256).decode('utf-8', errors='ignore')
-                sock.close()
+                with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                    sock.settimeout(3)
+                    sock.connect((ip, 22))
+                    banner = sock.recv(256).decode('utf-8', errors='ignore')
                 # SSH ต้องใช้ library paramiko เพื่อ login จริงๆ
                 # เราแค่ดึง banner แจ้งเตือน
                 if banner:
@@ -857,18 +854,21 @@ def check_ssl_tls(ip, open_ports, findings):
             context.check_hostname = False
             context.verify_mode = ssl.CERT_NONE
 
-            conn = context.wrap_socket(
-                socket.socket(socket.AF_INET),
-                server_hostname=ip
-            )
-            conn.settimeout(5)
-            conn.connect((ip, port))
+            with socket.socket(socket.AF_INET) as raw_sock:
+                conn = context.wrap_socket(
+                    raw_sock,
+                    server_hostname=ip
+                )
+                try:
+                    conn.settimeout(5)
+                    conn.connect((ip, port))
 
-            # ดึงข้อมูล
-            cert = conn.getpeercert(binary_form=True)
-            protocol_version = conn.version()
-            cipher = conn.cipher()
-            conn.close()
+                    # ดึงข้อมูล
+                    cert = conn.getpeercert(binary_form=True)
+                    protocol_version = conn.version()
+                    cipher = conn.cipher()
+                finally:
+                    conn.close()
 
             # ตรวจ protocol version
             if protocol_version:
@@ -907,13 +907,16 @@ def check_ssl_tls(ip, open_ports, findings):
                 context2.check_hostname = True
                 context2.verify_mode = ssl.CERT_REQUIRED
                 context2.load_default_certs()
-                conn2 = context2.wrap_socket(
-                    socket.socket(socket.AF_INET),
-                    server_hostname=ip
-                )
-                conn2.settimeout(5)
-                conn2.connect((ip, port))
-                conn2.close()
+                with socket.socket(socket.AF_INET) as raw_sock2:
+                    conn2 = context2.wrap_socket(
+                        raw_sock2,
+                        server_hostname=ip
+                    )
+                    try:
+                        conn2.settimeout(5)
+                        conn2.connect((ip, port))
+                    finally:
+                        conn2.close()
             except ssl.SSLCertVerificationError:
                 findings.append({
                     "module": "SSL/TLS",
@@ -945,70 +948,65 @@ def check_rtsp_vuln(ip, open_ports, findings):
 
         # 1. ตรวจว่า RTSP ไม่ต้อง auth
         try:
-            sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock.settimeout(5)
-            sock.connect((ip, port))
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(5)
+                sock.connect((ip, port))
 
-            # OPTIONS ไม่ต้อง auth ปกติ
-            sock.sendall(f"OPTIONS rtsp://{ip}:{port} RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
-            resp = sock.recv(1024).decode('utf-8', errors='ignore')
+                # OPTIONS ไม่ต้อง auth ปกติ
+                sock.sendall(f"OPTIONS rtsp://{ip}:{port} RTSP/1.0\r\nCSeq: 1\r\n\r\n".encode())
+                resp = sock.recv(1024).decode('utf-8', errors='ignore')
 
-            server_match = re.search(r'Server:\s*(.+)', resp, re.IGNORECASE)
-            if server_match:
-                server = server_match.group(1).strip()
-                print_severity(Severity.INFO, f"RTSP Server: {server}")
-
-            sock.close()
+                server_match = re.search(r'Server:\s*(.+)', resp, re.IGNORECASE)
+                if server_match:
+                    server = server_match.group(1).strip()
+                    print_severity(Severity.INFO, f"RTSP Server: {server}")
 
             # DESCRIBE โดยไม่มี auth
-            sock2 = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-            sock2.settimeout(5)
-            sock2.connect((ip, port))
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock2:
+                sock2.settimeout(5)
+                sock2.connect((ip, port))
 
-            # ลอง common RTSP paths
-            rtsp_paths = [
-                "/",
-                "/Streaming/Channels/101",      # Hikvision
-                "/Streaming/Channels/1",         # Hikvision
-                "/cam/realmonitor?channel=1&subtype=0",  # Dahua
-                "/live/ch0",
-                "/live/main",
-                "/stream1",
-                "/h264",
-                "/video1",
-                "/media/video1",
-            ]
+                # ลอง common RTSP paths
+                rtsp_paths = [
+                    "/",
+                    "/Streaming/Channels/101",      # Hikvision
+                    "/Streaming/Channels/1",         # Hikvision
+                    "/cam/realmonitor?channel=1&subtype=0",  # Dahua
+                    "/live/ch0",
+                    "/live/main",
+                    "/stream1",
+                    "/h264",
+                    "/video1",
+                    "/media/video1",
+                ]
 
-            for path in rtsp_paths:
-                try:
-                    sock_t = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-                    sock_t.settimeout(3)
-                    sock_t.connect((ip, port))
-                    sock_t.sendall(
-                        f"DESCRIBE rtsp://{ip}:{port}{path} RTSP/1.0\r\n"
-                        f"CSeq: 2\r\n\r\n".encode()
-                    )
-                    resp_t = sock_t.recv(1024).decode('utf-8', errors='ignore')
-                    sock_t.close()
+                for path in rtsp_paths:
+                    try:
+                        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock_t:
+                            sock_t.settimeout(3)
+                            sock_t.connect((ip, port))
+                            sock_t.sendall(
+                                f"DESCRIBE rtsp://{ip}:{port}{path} RTSP/1.0\r\n"
+                                f"CSeq: 2\r\n\r\n".encode()
+                            )
+                            resp_t = sock_t.recv(1024).decode('utf-8', errors='ignore')
 
-                    if "200 OK" in resp_t:
-                        findings.append({
-                            "module": "RTSP",
-                            "severity": Severity.CRITICAL,
-                            "title": f"RTSP ไม่มี Authentication ที่ port {port}",
-                            "description": f"สามารถดู video stream ได้โดยไม่ต้อง login: rtsp://{ip}:{port}{path}",
-                            "recommendation": "เปิดใช้ RTSP authentication ทันที!",
-                        })
-                        print_severity(Severity.CRITICAL,
-                                       f"RTSP No Auth! ดู stream ได้: rtsp://{ip}:{port}{path}")
-                        break
-                    elif "401" in resp_t:
-                        # ดี - ต้อง auth
+                        if "200 OK" in resp_t:
+                            findings.append({
+                                "module": "RTSP",
+                                "severity": Severity.CRITICAL,
+                                "title": f"RTSP ไม่มี Authentication ที่ port {port}",
+                                "description": f"สามารถดู video stream ได้โดยไม่ต้อง login: rtsp://{ip}:{port}{path}",
+                                "recommendation": "เปิดใช้ RTSP authentication ทันที!",
+                            })
+                            print_severity(Severity.CRITICAL,
+                                           f"RTSP No Auth! ดู stream ได้: rtsp://{ip}:{port}{path}")
+                            break
+                        elif "401" in resp_t:
+                            # ดี - ต้อง auth
+                            pass
+                    except Exception:
                         pass
-                except Exception:
-                    pass
-
-            sock2.close()
 
         except Exception as e:
             print(f"  {Colors.DIM}  ⚠ Error: {str(e)[:60]}{Colors.RESET}")
@@ -1292,6 +1290,17 @@ def print_report(ip, findings, elapsed):
         print(f"  {Colors.YELLOW}5. เปิดใช้ HTTPS/TLS สำหรับทุก service{Colors.RESET}")
 
 
+def _csv_safe(value):
+    """ป้องกัน CSV Formula Injection (prefix '=','+','-','@','\\t','\\r','\\n' หรือ leading whitespace ก่อน formula char)"""
+    text = "" if value is None else str(value)
+    if not text:
+        return text
+    stripped = text.lstrip(" \t\r\n")
+    if text[0] in ("\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
 def export_report(ip, findings, elapsed, filename):
     """Export รายงานเป็น JSON หรือ CSV"""
     filename = out_path(filename)
@@ -1313,13 +1322,18 @@ def export_report(ip, findings, elapsed, filename):
     else:
         if not filename.endswith('.csv'):
             filename += '.csv'
-        with open(filename, 'w', encoding='utf-8') as f:
-            f.write("Target,Severity,Module,Title,Description,Recommendation\n")
+        with open(filename, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(["Target", "Severity", "Module", "Title", "Description", "Recommendation"])
             for finding in findings:
-                desc = finding['description'].replace('"', '""')
-                title = finding['title'].replace('"', '""')
-                rec = finding['recommendation'].replace('"', '""')
-                f.write(f'"{ip}","{finding["severity"]}","{finding["module"]}","{title}","{desc}","{rec}"\n')
+                writer.writerow([
+                    _csv_safe(ip),
+                    _csv_safe(finding["severity"]),
+                    _csv_safe(finding["module"]),
+                    _csv_safe(finding["title"]),
+                    _csv_safe(finding["description"]),
+                    _csv_safe(finding["recommendation"]),
+                ])
 
     print(f"\n{Colors.GREEN}  ✅ รายงานบันทึกไปที่: {filename}{Colors.RESET}")
 

@@ -323,6 +323,15 @@ def get_service(port):
     return services.get(port, "Unknown")
 
 
+def _ip_sort_key(ip_str):
+    """Key สำหรับเรียงลำดับ IPv4 และ IPv6 อย่างปลอดภัย"""
+    try:
+        addr = ipaddress.ip_address(str(ip_str).strip())
+        return (0, addr.version, int(addr), str(ip_str))
+    except ValueError:
+        return (1, 0, 0, str(ip_str))
+
+
 def subnet_full_scan(subnet_str):
     """สแกนอุปกรณ์ทุกตัวใน Subnet + Port + แสดงสรุป"""
     try:
@@ -370,7 +379,7 @@ def subnet_full_scan(subnet_str):
     print(f"\n  {Colors.BOLD}Phase 2/2: สแกน Port อุปกรณ์ที่ออนไลน์...{Colors.RESET}\n")
 
     all_results = []
-    for ip in sorted(online_hosts, key=lambda x: [int(p) for p in x.split('.')]):
+    for ip in sorted(online_hosts, key=_ip_sort_key):
         mac = get_mac(ip)
         vendor = lookup_vendor(mac)
         open_ports = []

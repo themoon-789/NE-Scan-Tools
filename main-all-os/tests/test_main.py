@@ -152,6 +152,11 @@ class TestMain(unittest.TestCase):
             self.assertEqual(data["online_hosts"], 1)
             self.assertEqual(data["results"][0]["open_ports"], [22, 23, 80])
 
+        # QA-04: _ip_sort_key handles IPv4, IPv6, and invalid strings safely
+        mixed = ["invalid", "fe80::1", "192.168.1.10", "192.168.1.2"]
+        ordered = sorted(mixed, key=main._ip_sort_key)
+        self.assertEqual(ordered, ["192.168.1.2", "192.168.1.10", "fe80::1", "invalid"])
+
     def test_main_cli_modes(self):
         cases = [
             (["main.py", "-t", "192.168.1.1", "-m", "port"], "port_scanner.py"),

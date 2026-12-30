@@ -125,11 +125,15 @@ class TestBroadcastMonitor(unittest.TestCase):
              suppress_output():
             bm.list_interfaces()
 
-        win_out = json.dumps([{"Name": "Wi-Fi", "InterfaceDescription": "Intel Wi-Fi", "MacAddress": "AA-BB-CC-11-22-33"}])
+        win_out = json.dumps([{"Name": "Wi-Fi'; whoami", "InterfaceDescription": "Intel Wi-Fi", "MacAddress": "AA-BB-CC-11-22-33"}])
         with mock.patch("broadcast_monitor.platform.system", return_value="Windows"), \
-             mock.patch("broadcast_monitor.subprocess.run", side_effect=[FakeCompletedProcess(0, stdout=win_out), FakeCompletedProcess(0, stdout="192.168.1.60")]), \
+             mock.patch("broadcast_monitor.subprocess.run", side_effect=[FakeCompletedProcess(0, stdout=win_out), FakeCompletedProcess(0, stdout="192.168.1.60")]) as m_bm_run, \
              suppress_output():
             bm.list_interfaces()
+            ps_call = m_bm_run.call_args_list[1]
+            self.assertIn("$env:NE_IFACE", " ".join(ps_call[0][0]))
+            self.assertEqual(ps_call[1]["env"]["NE_IFACE"], "Wi-Fi'; whoami")
+            self.assertIn("PATH", ps_call[1]["env"])
 
     def test_main_list_nonroot_and_capture_with_sigint_handler(self):
         with mock.patch.object(sys, "argv", ["broadcast_monitor.py", "--list-interfaces"]), \

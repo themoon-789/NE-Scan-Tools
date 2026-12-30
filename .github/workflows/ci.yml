@@ -43,7 +43,7 @@ jobs:
 
       - name: Secret & sensitive file guard
         run: |
-          if git ls-files | grep -E "(^|/)credential\.json$|(^|/)remoteServer\.json$|(^|/)devices_ip\.txt$|\.pem$|\.log$"; then
+          if git ls-files | grep -E "(^|/)credential\.json$|(^|/)remoteServer\.json$|(^|/)devices_ip\.txt$|(^|/)deploy_commands\.txt$|(^|/)id_rsa$|(^|/)id_ed25519$|\.(pem|log|key|state|p12|pfx)$"; then
             echo "::error::Sensitive file tracked in Git!"
             exit 1
           fi

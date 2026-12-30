@@ -131,16 +131,26 @@ class TestVulnScanner(unittest.TestCase):
 
     def test_report_export_run_full_and_cli_interactive(self):
         findings = [
-            {"module": "Test", "severity": vs.Severity.CRITICAL, "title": "Crit", "description": "Desc", "recommendation": "Fix"},
-            {"module": "Test", "severity": vs.Severity.HIGH, "title": "High", "description": "Desc", "recommendation": "Fix"},
-            {"module": "Test", "severity": vs.Severity.MEDIUM, "title": "Med", "description": "Desc", "recommendation": "Fix"},
+            {"module": "=Test", "severity": vs.Severity.CRITICAL, "title": "+Crit", "description": "-Desc", "recommendation": "@Fix"},
+            {"module": "Test", "severity": vs.Severity.HIGH, "title": "High", "description": "\tDesc", "recommendation": "Fix"},
+            {"module": "Test", "severity": vs.Severity.MEDIUM, "title": "Med", "description": "\rDesc", "recommendation": "Fix"},
         ]
         with temp_cwd() as tmp, suppress_output():
             vs.print_report("192.168.1.1", findings, 1.5)
             vs.export_report("192.168.1.1", findings, 1.5, str(tmp / "v.json"))
             vs.export_report("192.168.1.1", findings, 1.5, str(tmp / "v"))
             self.assertTrue((tmp / "v.json").exists())
-            self.assertTrue((tmp / "v.csv").exists())
+            csv_txt = (tmp / "v.csv").read_text(encoding="utf-8")
+            self.assertIn("'=Test", csv_txt)
+            self.assertIn("'+Crit", csv_txt)
+            self.assertIn("'-Desc", csv_txt)
+            self.assertIn("'@Fix", csv_txt)
+            for prefix in ("=", "+", "-", "@", "\t", "\r"):
+                self.assertEqual(vs._csv_safe(f"{prefix}X"), f"'{prefix}X")
+            for lead_formula in ("\n=1+1", " =1+1", "  +cmd"):
+                self.assertEqual(vs._csv_safe(lead_formula), f"'{lead_formula}")
+            self.assertEqual(vs._csv_safe(" 192.168.1.1"), " 192.168.1.1")
+            self.assertEqual(vs._csv_safe(""), "")
             vs.show_menu()
 
         # run_full_scan empty and populated

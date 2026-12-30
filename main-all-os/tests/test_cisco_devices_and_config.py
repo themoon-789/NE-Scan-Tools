@@ -275,11 +275,27 @@ class TestCiscoConfigurationModules(unittest.TestCase):
             common.co_work = True
             common.device_ip = {"10.0.0.1": make_device_entry()}
             with patch.object(common, "secure_ssh", return_value=(conn, True, "")), patch.object(
-                common, "get_hostname", return_value="SW1"
+                common, "get_hostname", return_value="../../SW1"
             ), patch.object(common, "save_config", return_value=False), patch.object(
-                common, "send_command", return_value=("cfg", True, "")
+                common, "send_command", return_value=("cfg — UTF8", True, "")
             ):
                 baseline.collect_baseline(task="Export", filename_summon="after-upgrade", write_mem=True)
+            self.assertTrue(os.path.isdir(os.path.join(tmpdir, "baseline", "SW1_10.0.0.1")))
+            # Also verify UTF-8 baseline file + split_files with '/' command (e.g. show interface Gi0/1)
+            baseline.saveconfig = False
+            baseline.export = False
+            baseline.running_include = True
+            baseline.split_files = True
+            common.show_commands = ["show interface Gi0/1"]
+            baseline.table_data = [["10.0.0.1", "SW1", "", ""]]
+            with patch.object(common, "send_command", return_value=("cfg — UTF8\nSW1#", True, "")):
+                baseline.run_command_show(0, conn, "../../SW1", "10.0.0.1", "utf8test")
+            run_file = os.path.join(tmpdir, "baseline", "SW1_10.0.0.1", "00-running-utf8test.txt")
+            self.assertTrue(os.path.isfile(run_file))
+            with open(run_file, "r", encoding="utf-8") as fh:
+                self.assertIn("cfg — UTF8", fh.read())
+            split_dir = os.path.join(tmpdir, "baseline", "SW1_10.0.0.1", "utf8test-splitfiles")
+            self.assertTrue(os.path.isfile(os.path.join(split_dir, "00-show interface Gi0_1.txt")))
 
             common.co_work = False
             with patch.object(common, "actionConfirm", return_value=False), patch.object(
@@ -351,16 +367,39 @@ class TestCiscoConfigurationModules(unittest.TestCase):
             ), patch.object(common, "send_command", side_effect=fake_send):
                 check_acl_snmp.main()
 
+            # Verify 6-column table_data is compatible with build_main_table()
+            self.assertTrue(all(len(r) == 6 for r in check_acl_snmp.table_data))
+            check_acl_snmp.build_main_table()
+
             # Error branches of execute_snmp_com_check and execute_acl_check + co_work
             done_t = threading.Thread(target=lambda: None)
             done_t.start()
             done_t.join()
             common.co_work = True
             check_acl_snmp.render_grouped_tables([done_t])
-            check_acl_snmp.table_data = [["10.0.0.1", "SW1", "", "", "", ""]]
+            check_acl_snmp.table_data = [
+                ["10.0.0.1", "SW1", "", "", "", ""],
+                ["10.0.0.2", "SW2", "", "", "", ""],
+            ]
+            # Verify index parameter is not shadowed by loop counter in execute_snmp_com_check (QA-13)
+            with patch.object(
+                common,
+                "send_command",
+                return_value=("snmp-server community COM1 RO ACL1\nsnmp-server community COM2 RO 10\n", True, ""),
+            ):
+                comms, acls = check_acl_snmp.execute_snmp_com_check(1, "10.0.0.2", conn, "SW2")
+                self.assertEqual(comms, ["COM1", "COM2"])
+                self.assertEqual(acls, ["<- ACL1", "-"])
             with patch.object(common, "send_command", return_value=("", False, "err")):
-                check_acl_snmp.execute_snmp_com_check(0, "10.0.0.1", conn, "SW1")
-                check_acl_snmp.execute_acl_check(0, "10.0.0.1", conn, "SW1")
+                err_snmp = check_acl_snmp.execute_snmp_com_check(1, "10.0.0.2", conn, "SW2")
+                self.assertIsInstance(err_snmp, tuple)
+                self.assertEqual(len(err_snmp), 2)
+                self.assertEqual(check_acl_snmp.table_data[0][2], "")
+                self.assertIn("Error", check_acl_snmp.table_data[1][2])
+                err_acl = check_acl_snmp.execute_acl_check(0, "10.0.0.1", conn, "SW1")
+                self.assertIsInstance(err_acl, tuple)
+                self.assertEqual(len(err_acl), 2)
+            check_acl_snmp.build_main_table()
 
     def test_config_deploy(self):
         with isolated_cisco_env([cfg_mod]) as (_, common, _):

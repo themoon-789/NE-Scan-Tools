@@ -160,25 +160,35 @@ class TestNetworkScanner(unittest.TestCase):
         self.assertEqual(ns.parse_target("192.168.1.5"), ["192.168.1.5"])
         self.assertEqual(len(ns.parse_target("192.168.1.*")), 254)
         with suppress_output():
-            self.assertEqual(ns.parse_target("bad/cidr"), [])
-            self.assertEqual(ns.parse_target("bad-range"), [])
-            self.assertEqual(ns.parse_target("10.*"), [])
-            self.assertEqual(ns.parse_target("not_an_ip"), [])
+            for bad_target in ("bad/cidr", "bad-range", "10.*", "not_an_ip", "999.999.1.1-5", "192.168.1.10-5", "999.1.1.1", "999.1.1.*"):
+                with self.subTest(bad_target=bad_target):
+                    self.assertEqual(ns.parse_target(bad_target), [])
+        self.assertEqual(ns.parse_target("fe80::1"), ["fe80::1"])
 
         with suppress_output():
             ns.print_results_table([])
             ns.print_results_table([
-                {"ip": "192.168.1.1", "mac": "AA:BB:CC:DD:EE:FF", "hostname": "pc1", "vendor": "Intel", "device_type": "PC", "os": "Windows 11", "status": "Online"},
-                {"ip": "192.168.1.2", "mac": "11:22:33:44:55:66", "hostname": "srv", "vendor": "Dell", "device_type": "Server", "os": "Linux/Unix", "status": "Online"},
-                {"ip": "192.168.1.3", "mac": "22:33:44:55:66:77", "hostname": "sw", "vendor": "Cisco", "device_type": "Router", "os": "Network Device", "status": "Online"},
+                {"ip": "192.168.1.10", "mac": "AA:BB:CC:DD:EE:FF", "hostname": "pc1", "vendor": "Intel", "device_type": "PC", "os": "Windows 11", "status": "Online"},
+                {"ip": "fe80::1", "mac": "11:22:33:44:55:66", "hostname": "srv", "vendor": "Dell", "device_type": "Server", "os": "Linux/Unix", "status": "Online"},
+                {"ip": "192.168.1.2", "mac": "22:33:44:55:66:77", "hostname": "sw", "vendor": "Cisco", "device_type": "Router", "os": "Network Device", "status": "Online"},
             ])
 
         with temp_cwd() as tmp, suppress_output():
-            sample = [{"ip": "192.168.1.1", "mac": "AA:BB:CC:DD:EE:FF", "hostname": "pc1", "vendor": "Intel", "device_type": "💻 PC", "status": "Online"}]
+            sample = [{"ip": "192.168.1.1", "mac": "AA:BB:CC:DD:EE:FF", "hostname": "=cmd|' /C calc'!A0", "vendor": "+evil", "device_type": "💻 -PC", "os": "@Linux", "status": "\tOnline\r"}]
             ns.export_results(sample, str(tmp / "out.json"))
             ns.export_results(sample, str(tmp / "out"))
             self.assertTrue((tmp / "out.json").exists())
-            self.assertTrue((tmp / "out.csv").exists())
+            csv_txt = (tmp / "out.csv").read_text(encoding="utf-8")
+            self.assertIn("'=cmd|", csv_txt)
+            self.assertIn("'+evil", csv_txt)
+            self.assertIn("'@Linux", csv_txt)
+            for prefix in ("=", "+", "-", "@", "\t", "\r"):
+                self.assertEqual(ns._csv_safe(f"{prefix}X"), f"'{prefix}X")
+            for lead_formula in ("\n=1+1", " =1+1", "  +cmd"):
+                self.assertEqual(ns._csv_safe(lead_formula), f"'{lead_formula}")
+            self.assertEqual(ns._csv_safe(" 192.168.1.1"), " 192.168.1.1")
+            self.assertEqual(ns._csv_safe(""), "")
+            self.assertEqual(ns._csv_safe("normal"), "normal")
 
         with mock.patch("network_scanner.get_local_ip", return_value="192.168.1.50"), suppress_output():
             ns.show_menu()

@@ -58,7 +58,7 @@ def execute_snmp_com_check(index, ip, remote_conn, hostname):
         
         communities = []
         communities_acl = []
-        index = 0
+        idx = 0
         for comm, acl in matches:
             communities.append(comm)
             # If ACL name is missing or is numeric, replace with '-'
@@ -68,11 +68,13 @@ def execute_snmp_com_check(index, ip, remote_conn, hostname):
                 communities_acl.append("<- "+acl)
                 shareCommon.highlight_yellow.append(acl)
                 shareCommon.highlight_yellow.append(comm)
-            index += 1
+            idx += 1
         
         return communities, communities_acl
-    else:   
-        update_table(index, ip, hostname, "IOS-XE", "🚫 Error, command to check SNMP community return fail.", "▇▇▇▇ Error ▇▇▇▇")
+    else:
+        err_msg = "🚫 Error, command to check SNMP community return fail."
+        update_table(index, ip, hostname, err_msg, "▇▇▇▇ Error ▇▇▇▇", "-", "-")
+        return err_msg, "▇▇▇▇ Error ▇▇▇▇"
 
 def execute_acl_check(index, ip, remote_conn, hostname):
 
@@ -93,8 +95,10 @@ def execute_acl_check(index, ip, remote_conn, hostname):
 
         return acl_name, acl_type
 
-    else:   
-        update_table(index, ip, hostname, "IOS-XE", "🚫 Error, command to check ACL return fail.", "▇▇▇▇ Error ▇▇▇▇")  
+    else:
+        err_msg = "🚫 Error, command to check ACL return fail."
+        update_table(index, ip, hostname, "-", "-", err_msg, "▇▇▇▇ Error ▇▇▇▇")
+        return err_msg, "▇▇▇▇ Error ▇▇▇▇"
 
         
 class MyThread(threading.Thread):
@@ -215,7 +219,7 @@ def check_acl_snmp(task=None):
     global threadLimiter, table_data
     
     threadLimiter = threading.BoundedSemaphore(int(shareCommon.sessions_limit))
-    table_data = [[ip, "", "", ""] for ip in shareCommon.device_ip]
+    table_data = [[ip, "", "", "", "", ""] for ip in shareCommon.device_ip]
     #+------------------+------------------+--------------------+---------------------------+---------------------------+----------------------+
     #|    IP Address    |     Hostname     |  SNMP Communities  |  Communities with ACL     |        All ACL Name       |      ACL Type        |
     #+------------------+------------------+--------------------+---------------------------+---------------------------+----------------------+

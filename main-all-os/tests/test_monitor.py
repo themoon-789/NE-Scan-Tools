@@ -1,6 +1,7 @@
 """Mocked unit tests for monitor.py (100% function coverage)."""
 
 import json
+import os
 import sys
 import unittest
 from unittest import mock
@@ -117,6 +118,28 @@ class TestMonitor(unittest.TestCase):
              suppress_output():
             monitor.main()
             m_run.assert_called_once_with("10.20.30.0/24", interval=60)
+
+    def test_detect_local_ip_fallback_and_baseline_path_resolution(self):
+        # Loopback from gethostbyname or OSError -> UDP getsockname fallback
+        with mock.patch("monitor.socket.gethostname", return_value="mac.local"), \
+             mock.patch("monitor.socket.gethostbyname", return_value="127.0.0.1"), \
+             mock.patch("monitor.socket.socket", return_value=FakeSocket(sockname=("192.168.50.12", 5555))):
+            self.assertEqual(monitor._detect_local_ip(), "192.168.50.12")
+
+        with mock.patch("monitor.socket.gethostname", side_effect=OSError("no host")), \
+             mock.patch("monitor.socket.socket", return_value=FakeSocket(sockname=("10.1.2.3", 5555))):
+            self.assertEqual(monitor._detect_local_ip(), "10.1.2.3")
+
+        with mock.patch("monitor.socket.gethostname", side_effect=OSError("no host")), \
+             mock.patch("monitor.socket.socket", side_effect=OSError("no net")):
+            self.assertIsNone(monitor._detect_local_ip())
+
+        # Default relative baseline resolves under DATA_DIR; explicit paths are preserved
+        with temp_cwd() as tmp, mock.patch.object(monitor, "DATA_DIR", str(tmp)):
+            resolved_default = monitor._resolve_baseline_path("monitor_baseline.json")
+            self.assertEqual(resolved_default, os.path.join(str(tmp), "monitor_baseline.json"))
+            explicit = "/tmp/custom_baseline.json"
+            self.assertEqual(monitor._resolve_baseline_path(explicit), explicit)
 
 
 if __name__ == "__main__":

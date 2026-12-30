@@ -400,6 +400,26 @@ def get_subnet_class(ip_str):
         return "D/E", "N/A", 0
 
 
+def _ip_sort_key(ip_str):
+    """Key สำหรับเรียงลำดับ IPv4 และ IPv6 อย่างปลอดภัย"""
+    try:
+        addr = ipaddress.ip_address(str(ip_str).strip())
+        return (0, addr.version, int(addr), str(ip_str))
+    except ValueError:
+        return (1, 0, 0, str(ip_str))
+
+
+def _csv_safe(value):
+    """ป้องกัน CSV Formula Injection (prefix '=','+','-','@','\\t','\\r','\\n' หรือ leading whitespace ก่อน formula char)"""
+    text = "" if value is None else str(value)
+    if not text:
+        return text
+    stripped = text.lstrip(" \t\r\n")
+    if text[0] in ("\t", "\r", "\n") or (stripped and stripped[0] in ("=", "+", "-", "@")):
+        return "'" + text
+    return text
+
+
 def parse_target(target_input):
     """แปลง input ของผู้ใช้เป็น list ของ IP addresses"""
     ips = []
@@ -419,40 +439,67 @@ def parse_target(target_input):
     elif '-' in target_input:
         try:
             parts = target_input.split('-')
+            if len(parts) != 2:
+                print(f"{Colors.RED}  ❌ Invalid range format. Use: 192.168.1.1-254{Colors.RESET}")
+                return []
             base_ip_parts = parts[0].strip().split('.')
             end = int(parts[1].strip())
 
             if len(base_ip_parts) == 4:
-                start = int(base_ip_parts[3])
-                base = '.'.join(base_ip_parts[:3])
+                octets = [int(o) for o in base_ip_parts]
+                if any(o < 0 or o > 255 for o in octets) or end < 0 or end > 255:
+                    print(f"{Colors.RED}  ❌ Invalid IPv4 octet/range (must be 0-255){Colors.RESET}")
+                    return []
+                start = octets[3]
+                if start > end:
+                    print(f"{Colors.RED}  ❌ Invalid range: start ({start}) > end ({end}){Colors.RESET}")
+                    return []
+                base = '.'.join(str(o) for o in octets[:3])
                 for i in range(start, end + 1):
-                    if 0 <= i <= 255:
-                        ips.append(f"{base}.{i}")
+                    ips.append(f"{base}.{i}")
             else:
                 print(f"{Colors.RED}  ❌ Invalid range format{Colors.RESET}")
         except (ValueError, IndexError):
             print(f"{Colors.RED}  ❌ Invalid range format. Use: 192.168.1.1-254{Colors.RESET}")
 
-    # Single IP
+    # Single IP (IPv4 or IPv6)
     elif re.match(r'^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$', target_input):
-        ips = [target_input]
+        try:
+            addr = ipaddress.ip_address(target_input)
+            ips = [str(addr)]
+        except ValueError:
+            print(f"{Colors.RED}  ❌ Invalid IP address: {target_input}{Colors.RESET}")
+            return []
 
     # Partial IP with wildcard (e.g., 192.168.1.*)
     elif '*' in target_input:
         base = target_input.replace('*', '').rstrip('.')
-        octets = base.split('.')
+        octets_str = base.split('.')
+        try:
+            octets = [int(o) for o in octets_str]
+        except ValueError:
+            print(f"{Colors.RED}  ❌ Invalid wildcard format{Colors.RESET}")
+            return []
+        if any(o < 0 or o > 255 for o in octets):
+            print(f"{Colors.RED}  ❌ Invalid IPv4 octet in wildcard (must be 0-255){Colors.RESET}")
+            return []
+        norm_base = '.'.join(str(o) for o in octets)
         if len(octets) == 3:
             for i in range(1, 255):
-                ips.append(f"{base}.{i}")
+                ips.append(f"{norm_base}.{i}")
         elif len(octets) == 2:
             for j in range(0, 256):
                 for i in range(1, 255):
-                    ips.append(f"{base}.{j}.{i}")
+                    ips.append(f"{norm_base}.{j}.{i}")
         else:
             print(f"{Colors.RED}  ❌ Invalid wildcard format{Colors.RESET}")
 
     else:
-        print(f"{Colors.RED}  ❌ Cannot parse target: {target_input}{Colors.RESET}")
+        try:
+            addr = ipaddress.ip_address(target_input)
+            ips = [str(addr)]
+        except ValueError:
+            print(f"{Colors.RED}  ❌ Cannot parse target: {target_input}{Colors.RESET}")
 
     return ips
 
@@ -463,7 +510,7 @@ def print_results_table(results):
         print(f"\n{Colors.YELLOW}  ⚠️  ไม่พบอุปกรณ์ที่ออนไลน์ในช่วง IP ที่ระบุ{Colors.RESET}")
         return
 
-    results.sort(key=lambda x: [int(p) for p in x['ip'].split('.')])
+    results.sort(key=lambda x: _ip_sort_key(x.get('ip', '')))
 
     ip_w = max(max(len(r['ip']) for r in results), 15)
     mac_w = 17
@@ -533,7 +580,15 @@ def export_results(results, filename):
                 # ลบ emoji ออกจาก device_type สำหรับ CSV
                 device = re.sub(r'[^\x00-\x7F]+', '', r['device_type']).strip()
                 os_val = r.get('os', 'Unknown')
-                writer.writerow([r['ip'], r['mac'], r['hostname'], r['vendor'], device, os_val, r['status']])
+                writer.writerow([
+                    _csv_safe(r['ip']),
+                    _csv_safe(r['mac']),
+                    _csv_safe(r['hostname']),
+                    _csv_safe(r['vendor']),
+                    _csv_safe(device),
+                    _csv_safe(os_val),
+                    _csv_safe(r['status']),
+                ])
 
     print(f"\n{Colors.GREEN}  ✅ ผลลัพธ์ถูกบันทึกไปที่: {filename}{Colors.RESET}")
 

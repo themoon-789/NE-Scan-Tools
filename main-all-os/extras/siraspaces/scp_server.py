@@ -12,7 +12,9 @@ Author: สำหรับ siraspaces (ปรับปรุงเฉพาะ�
 from __future__ import annotations
 
 import argparse
+import hmac
 import os
+import secrets
 import sys
 import socket
 import threading
@@ -32,9 +34,14 @@ BASE_DIR = Path(__file__).resolve().parent
 SERVER_HOST = '0.0.0.0'
 SERVER_PORT = int(os.environ.get("SIRASPACES_PORT", "22"))
 SERVER_PATH = os.environ.get("SIRASPACES_ROOT", str(BASE_DIR / "files"))
+MAX_FILE_SIZE = int(os.environ.get("SIRASPACES_MAX_FILE_SIZE", str(2 * 1024 * 1024 * 1024)))
 
-USERNAME = 'cisco'
-PASSWORD = 'cisco123'
+USERNAME = os.environ.get("SIRASPACES_USER", "cisco")
+_ENV_PASSWORD = os.environ.get("SIRASPACES_PASSWORD")
+_PASSWORD_AUTO_GENERATED = not bool(_ENV_PASSWORD)
+PASSWORD = _ENV_PASSWORD if _ENV_PASSWORD else secrets.token_urlsafe(16)
+_AUTO_PASSWORD_VALUE = PASSWORD if _PASSWORD_AUTO_GENERATED else None
+_AUTO_PASSWORD_PRINTED = False
 HOST_KEY_PATH = str(BASE_DIR / "server_host_key.pem")
 
 LOG_FILE = str(BASE_DIR / "cisco_scp_sftp_server.log")
@@ -149,8 +156,9 @@ class SCPHandler:
     Reference: scp(1) protocol (simple "rcp" style)
     """
 
-    def __init__(self, root_path: str):
+    def __init__(self, root_path: str, max_file_size: int | None = None):
         self.root = ensure_root_dir(root_path)
+        self.max_file_size = MAX_FILE_SIZE if max_file_size is None else max_file_size
 
     # ----- ACK helpers -----
     def _send_ack(self, channel: paramiko.Channel):
@@ -279,6 +287,12 @@ class SCPHandler:
         except Exception:
             raise SCPProtocolError(f"Malformed header: {line}")
 
+        if size < 0 or size > self.max_file_size:
+            raise SCPProtocolError(f"Invalid file size: {size}")
+
+        if not name or name in ('.', '..') or '/' in name or '\\' in name or '\x00' in name:
+            raise SCPProtocolError(f"Invalid filename: {name}")
+
         try:
             # Map destination
             dest_path = safe_join(self.root, (dest_dir.strip('/') + '/' + name) if dest_dir else name)
@@ -306,9 +320,9 @@ class SCPHandler:
         if end != b'\0':
             raise SCPProtocolError(f"Expected end marker, got: {end!r}")
 
-        # Set mode (best-effort on Windows)
+        # Set safe mode (no setuid/exec; best-effort on Windows)
         try:
-            os.chmod(dest_path, mode)
+            os.chmod(dest_path, mode & 0o644)
         except Exception:
             pass
 
@@ -400,10 +414,12 @@ class SimpleSFTPServer(_SFTPServerBase):
         self.root = ensure_root_dir(SERVER_PATH)
 
     def _realpath(self, path: str):
+        if path is None or not isinstance(path, str) or "\x00" in path:
+            return None
         if path.startswith('/'):
             path = path[1:]
-        real = (self.root / path).resolve()
         try:
+            real = (self.root / path).resolve()
             real.relative_to(self.root)
         except Exception:
             return None
@@ -449,11 +465,13 @@ class SimpleSFTPServer(_SFTPServerBase):
             return paramiko.SFTP_PERMISSION_DENIED
         try:
             real.parent.mkdir(parents=True, exist_ok=True)
-            # map flags to mode
-            if flags & os.O_WRONLY:
-                mode = 'wb'
+            # map flags to mode (check O_APPEND before O_WRONLY/O_RDWR to avoid truncation)
+            if flags & os.O_APPEND:
+                mode = 'a+b' if (flags & os.O_RDWR) else 'ab'
+            elif flags & os.O_WRONLY:
+                mode = 'r+b' if real.exists() and not (flags & os.O_TRUNC) else 'wb'
             elif flags & os.O_RDWR:
-                mode = 'r+b'
+                mode = 'r+b' if real.exists() and not (flags & os.O_TRUNC) else 'w+b'
             else:
                 mode = 'rb'
             fobj = open(real, mode)
@@ -490,7 +508,12 @@ class CiscoSSHServer(_SSHServerBase):
         return paramiko.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED
 
     def check_auth_password(self, username, password):
-        if username == USERNAME and password == PASSWORD:
+        if not username or not password or not USERNAME or not PASSWORD:
+            logger.warning(f"Auth FAIL for {username or '<empty>'}")
+            return paramiko.AUTH_FAILED
+        user_ok = hmac.compare_digest(str(username).encode('utf-8'), str(USERNAME).encode('utf-8'))
+        pass_ok = hmac.compare_digest(str(password).encode('utf-8'), str(PASSWORD).encode('utf-8'))
+        if user_ok and pass_ok:
             logger.info(f"Auth OK: {username}")
             return paramiko.AUTH_SUCCESSFUL
         logger.warning(f"Auth FAIL for {username}")
@@ -566,6 +589,10 @@ def load_or_create_host_key(path: str) -> paramiko.PKey:
             logger.warning("Existing host key invalid, regenerating...")
     key = pkg.RSAKey.generate(2048)
     key.write_private_key_file(path)
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
     logger.info(f"Host key generated: {path}")
     return key
 
@@ -613,7 +640,11 @@ def parse_args(argv=None):
     parser.add_argument("--port", type=int, default=SERVER_PORT, help=f"Listen port (default: {SERVER_PORT})")
     parser.add_argument("--root", default=SERVER_PATH, help=f"Server root directory (default: {SERVER_PATH})")
     parser.add_argument("--user", default=USERNAME, help=f"SSH username (default: {USERNAME})")
-    parser.add_argument("--password", default=PASSWORD, help="SSH password")
+    parser.add_argument(
+        "--password",
+        default=None,
+        help="SSH password (default: SIRASPACES_PASSWORD env var or auto-generated)",
+    )
     parser.add_argument("--key", default=HOST_KEY_PATH, help=f"Host key file path (default: {HOST_KEY_PATH})")
     parser.add_argument("--log", default=LOG_FILE, help=f"Log file path (default: {LOG_FILE})")
     return parser.parse_args(argv)
@@ -621,15 +652,36 @@ def parse_args(argv=None):
 
 def main(argv=None):
     global SERVER_HOST, SERVER_PORT, SERVER_PATH, USERNAME, PASSWORD, HOST_KEY_PATH, LOG_FILE
+    global _AUTO_PASSWORD_PRINTED
 
     args = parse_args(argv)
     SERVER_HOST = args.host
     SERVER_PORT = args.port
     SERVER_PATH = args.root
     USERNAME = args.user
-    PASSWORD = args.password
     HOST_KEY_PATH = args.key
     LOG_FILE = args.log
+
+    if args.password is not None:
+        if not args.password:
+            print("❌ SSH password cannot be empty.", file=sys.stderr)
+            sys.exit(1)
+        PASSWORD = args.password
+        password_auto_generated = False
+    else:
+        env_pw = os.environ.get("SIRASPACES_PASSWORD")
+        if env_pw:
+            PASSWORD = env_pw
+            password_auto_generated = False
+        elif not PASSWORD:
+            PASSWORD = secrets.token_urlsafe(16)
+            password_auto_generated = True
+        else:
+            password_auto_generated = _PASSWORD_AUTO_GENERATED and (PASSWORD == _AUTO_PASSWORD_VALUE)
+
+    if not USERNAME:
+        print("❌ SSH username cannot be empty.", file=sys.stderr)
+        sys.exit(1)
 
     configure_logging(log_file=LOG_FILE, level=LOG_LEVEL)
 
@@ -647,7 +699,13 @@ def main(argv=None):
     print("=" * 70)
     print(f"📁 Server Path : {root}")
     print(f"🛡️  Listen     : {SERVER_HOST}:{SERVER_PORT}")
-    print(f"👤 Credentials : {USERNAME}/{PASSWORD}")
+    if password_auto_generated and not _AUTO_PASSWORD_PRINTED:
+        print(f"👤 Credentials : {USERNAME}/{PASSWORD} (auto-generated)")
+        _AUTO_PASSWORD_PRINTED = True
+    elif password_auto_generated:
+        print(f"👤 Credentials : {USERNAME}/******** (auto-generated)")
+    else:
+        print(f"👤 Credentials : {USERNAME}/******** (configured)")
     print(f"🔑 Host Key    : {HOST_KEY_PATH}")
     print("=" * 70)
 

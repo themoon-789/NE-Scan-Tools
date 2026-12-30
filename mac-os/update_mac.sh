@@ -2,7 +2,9 @@
 set -euo pipefail
 
 DIR="$(cd "$(dirname "$0")" && pwd)"
+REPO_DIR="$(cd "$DIR/.." && pwd)"
 CORE_DIR="$(cd "$DIR/../main-all-os" && pwd)"
+BUILD_SCRIPT="$REPO_DIR/packaging/macos/build_mac_app.py"
 
 PYTHON=""
 for cand in /opt/homebrew/bin/python3 /usr/local/bin/python3 "$(command -v python3 2>/dev/null || true)" /usr/bin/python3; do
@@ -20,9 +22,21 @@ fi
 echo "🔄 กำลังตรวจสอบและอัปเดต NE_Scan จาก GitHub..."
 "$PYTHON" "$CORE_DIR/updater.py" --apply
 
-if [ -d "/Applications/NE_Scan.app" ] && [ -w "/Applications" ]; then
-  echo "📦 กำลังอัปเดต /Applications/NE_Scan.app ..."
-  rm -rf "/Applications/NE_Scan.app"
-  cp -R "$DIR/NE_Scan.app" "/Applications/NE_Scan.app"
-  echo "✅ อัปเดต /Applications/NE_Scan.app เรียบร้อยแล้ว"
+if [ -f "$BUILD_SCRIPT" ] && { [ -d "$DIR/NE_Scan.app" ] || [ -d "/Applications/NE_Scan.app" ] || [ -d "$HOME/Applications/NE_Scan.app" ]; }; then
+  echo "🔨 กำลังสร้าง mac-os/NE_Scan.app ใหม่..."
+  "$PYTHON" "$BUILD_SCRIPT"
 fi
+
+for TARGET_APP in "/Applications/NE_Scan.app" "$HOME/Applications/NE_Scan.app"; do
+  TARGET_PARENT="$(dirname "$TARGET_APP")"
+  if [ -d "$TARGET_APP" ] && [ -d "$DIR/NE_Scan.app" ]; then
+    if [ -w "$TARGET_PARENT" ]; then
+      echo "📦 กำลังอัปเดต $TARGET_APP ..."
+      rm -rf "$TARGET_APP"
+      cp -R "$DIR/NE_Scan.app" "$TARGET_APP"
+      echo "✅ อัปเดต $TARGET_APP เรียบร้อยแล้ว"
+    else
+      echo "⚠️ ไม่มีสิทธิ์เขียนที่ $TARGET_PARENT — ข้ามการอัปเดต $TARGET_APP"
+    fi
+  fi
+done

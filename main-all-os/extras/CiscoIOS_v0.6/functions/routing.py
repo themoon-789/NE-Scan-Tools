@@ -1,6 +1,7 @@
 # functions/routing.py
 # -*- coding: utf-8 -*-
 
+import re
 import threading
 import os
 from os import path, sys, system
@@ -233,7 +234,11 @@ def get_route(task=None, append_filename=""):
             console.print(table_host)
 
         # Prepare file path
-        folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{hostname}_{ip}{shareCommon.os_slash}"
+        safe_host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(hostname or "unknown"))
+        safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
+        safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
+        safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
+        folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
         os.makedirs(folder_path, exist_ok=True)
         file_name = f"{folder_path}{filename}"
 

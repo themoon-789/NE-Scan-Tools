@@ -56,5 +56,9 @@ def find_inputs(*patterns):
                 key = os.path.normcase(real)
                 if key not in seen:
                     seen.add(key)
-                    results.append(os.path.relpath(real, cwd_real))
+                    try:
+                        rel = os.path.relpath(real, cwd_real)
+                    except ValueError:
+                        rel = real
+                    results.append(rel)
     return sorted(results)

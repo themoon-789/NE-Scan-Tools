@@ -4,6 +4,7 @@
 # ----- Module imports ----- #
 import datetime
 import os
+import re
 import zipfile
 from os import path, system, sys
 import threading
@@ -40,16 +41,20 @@ def compress_and_cleanup(txt_path):
     
 
 def execute_tech_support(ip, hostname, remote_conn):
-    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{hostname}_{ip}{shareCommon.os_slash}"
+    safe_host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(hostname or "unknown"))
+    safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
+    safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
+    safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
+    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
     os.makedirs(folder_path, exist_ok=True)
     timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
 
     #command_map = {
-    #    "1": [("show tech-support", f"tech_support_{hostname}_{ip}_{timestamp}.txt")],
-    #    "2": [("show tech-support sdwan", f"tech_support_sdwan_{hostname}_{ip}_{timestamp}.txt")],
-    #    "3": [("show tech-support", f"tech_support_{hostname}_{ip}_{timestamp}.txt"),("show tech-support sdwan", f"tech_support_sdwan_{hostname}_{ip}_{timestamp}.txt")]
+    #    "1": [("show tech-support", f"tech_support_{safe_host}_{safe_ip}_{timestamp}.txt")],
+    #    "2": [("show tech-support sdwan", f"tech_support_sdwan_{safe_host}_{safe_ip}_{timestamp}.txt")],
+    #    "3": [("show tech-support", f"tech_support_{safe_host}_{safe_ip}_{timestamp}.txt"),("show tech-support sdwan", f"tech_support_sdwan_{safe_host}_{safe_ip}_{timestamp}.txt")]
     #}
-    command_map = {"1": [(f"show tech-support", f"tech_support_{hostname}_{ip}_{timestamp}.txt")]}
+    command_map = {"1": [(f"show tech-support", f"tech_support_{safe_host}_{safe_ip}_{timestamp}.txt")]}
 
     for command, filename in command_map.get(select, []):
         label = "SD-WAN" if "sdwan" in command else ""
@@ -60,7 +65,7 @@ def execute_tech_support(ip, hostname, remote_conn):
         
         if check_status:
             shareCommon.rprint([(f"{ip} [{hostname}] - Compressing tech-support {label} file..done", "dim")], newline=True)
-            with open(file_path, 'w') as logging:
+            with open(file_path, 'w', encoding='utf-8') as logging:
                 logging.write(output)
             compress_and_cleanup(file_path)
             shareCommon.rprint([(f"{ip} [{hostname}] - Collecting tech-support {label}..done", "")], newline=True)

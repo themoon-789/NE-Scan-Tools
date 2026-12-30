@@ -3,8 +3,8 @@
 
 # ----- Module imports ----- #
 import os
-
 from os import path, system, sys
+import re
 import threading
 from time import sleep
 
@@ -60,7 +60,11 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
     #file_version = 0
     baseline = ""
     status = True
-    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{hostname}_{ip}{shareCommon.os_slash}"
+    safe_host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(hostname or "unknown"))
+    safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
+    safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
+    safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
+    folder_path = f"{parentdir}{shareCommon.os_slash}{shareCommon.baseline_dir}{shareCommon.os_slash}{safe_host}_{safe_ip}{shareCommon.os_slash}"
     os.makedirs(folder_path, exist_ok=True)
     if split_files:
         split_files_path = f"{folder_path}{filename}-splitfiles{shareCommon.os_slash}"
@@ -82,7 +86,7 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
     
     if not export: 
         if shareCommon.show_commands:
-            with open(f"{folder_path}0{shareCommon.file_version}-baseline-{filename}.txt", 'w') as logging:
+            with open(f"{folder_path}0{shareCommon.file_version}-baseline-{filename}.txt", 'w', encoding='utf-8') as logging:
                 for command in shareCommon.show_commands:
                     clean_cmd = command.split("|")[0].replace("show ", "")
 
@@ -116,7 +120,7 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
                             break
                         else:
                             if concern_log:#------------------------------------------------------ concern log
-                                with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a') as concern:
+                                with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a', encoding='utf-8') as concern:
                                     concern.write(title + default_arp) if "arp" in command else concern.write(title + default_route)
 
                         if not vrf_list:
@@ -162,7 +166,7 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
                                 break
                             else:
                                 if concern_log:#------------------------------------------------------ concern log
-                                    with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a') as concern:
+                                    with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a', encoding='utf-8') as concern:
                                         concern.write(f"\n[{'=' * 20} {new_command.strip()} {'=' * 20}]" + output)
                             sleep(0.2)
 
@@ -179,14 +183,14 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
                             break
                         else:
                             if concern_log:#------------------------------------------------------ concern log
-                                with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a') as concern:
+                                with open(f"{folder_path}0{shareCommon.file_version}-concern-{filename}.txt", 'a', encoding='utf-8') as concern:
                                     concern.write(title + output)
                         sleep(0.2)
 
                     if split_files:
-                        command_temp = command.replace(" | ", "_")
+                        command_temp = re.sub(r'[\\/:*?"<>|]+', '_', command.replace(" | ", "_").strip()).strip('.') or "command"
                         split_filename = f"{split_files_path}0{shareCommon.file_version}-{command_temp}.txt"
-                        with open(split_filename, 'w') as split:
+                        with open(split_filename, 'w', encoding='utf-8') as split:
                             split.write(default_arp + split_output if "arp" in command else split_output or output)
                 logging.write(baseline)
             
@@ -196,7 +200,7 @@ def run_command_show(index, remote_conn, hostname, ip, filename):
             
             
     if status and running_include:
-        with open(f"{folder_path}0{shareCommon.file_version}-running-{filename}.txt", 'w') as runningConf:
+        with open(f"{folder_path}0{shareCommon.file_version}-running-{filename}.txt", 'w', encoding='utf-8') as runningConf:
             update_table(index, ip, hostname, "running-config", "Collecting...")
             output, status , error = shareCommon.send_command(ip, hostname, remote_conn, "show running-config", f"{hostname}#", logging=False, check_error=False)
             output = output.replace("show running-config", "!==================== show running-config ====================!").replace(hostname + "#", "")

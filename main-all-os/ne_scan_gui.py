@@ -18,6 +18,7 @@ import os
 import platform
 import re
 import secrets
+import shlex
 import shutil
 import socket
 import subprocess
@@ -42,6 +43,15 @@ import updater
 import vuln_scanner
 
 ALLOWED_OUTPUT_EXTS = {".html", ".json", ".csv", ".mmd", ".txt"}
+MAX_REQUEST_BODY_BYTES = 1_048_576
+REPORT_HTML_CSP = (
+    "default-src 'none'; "
+    "script-src 'unsafe-inline'; "
+    "style-src 'unsafe-inline'; "
+    "img-src 'self' data: blob:; "
+    "connect-src 'none'; "
+    "form-action 'none'"
+)
 
 _PREVIEW_LOCK = threading.Lock()
 _TOPO_PREVIEWS = {}
@@ -164,30 +174,55 @@ def list_input_files():
     for base, label in ((ne_paths.DATA_DIR, "data"), (ne_paths.OUTPUT_DIR, "output")):
         if not os.path.isdir(base):
             continue
+        real_base = os.path.realpath(base)
         for name in sorted(os.listdir(base)):
             ext = os.path.splitext(name)[1].lower()
             if ext not in (".csv", ".json"):
                 continue
-            full = os.path.abspath(os.path.join(base, name))
-            if full in seen:
+            full = os.path.realpath(os.path.join(real_base, name))
+            try:
+                if os.path.commonpath([real_base, full]) != real_base or full == real_base:
+                    continue
+            except ValueError:
+                continue
+            if not os.path.isfile(full) or full in seen:
                 continue
             seen.add(full)
             found.append({"label": f"{label}/{name}", "path": full})
     return found
 
 
+def resolve_safe_input_file(input_file):
+    """ตรวจสอบว่า input_file อยู่ภายใน DATA_DIR หรือ OUTPUT_DIR อย่างปลอดภัย"""
+    raw = str(input_file or "").strip()
+    if not raw or "\x00" in raw:
+        raise ValueError("Invalid input file path")
+    real_target = os.path.realpath(raw)
+    for base_dir in (ne_paths.DATA_DIR, ne_paths.OUTPUT_DIR):
+        real_base = os.path.realpath(base_dir)
+        try:
+            if os.path.commonpath([real_base, real_target]) == real_base and real_target != real_base:
+                return real_target
+        except ValueError:
+            continue
+    raise ValueError("Input file must reside inside data/ or output/ directory")
+
+
 def safe_output_file(filename):
-    """คืน path จริงใน OUTPUT_DIR และป้องกัน path traversal"""
+    """คืน path จริงใน OUTPUT_DIR และป้องกัน path traversal และ symlink escape"""
     decoded = urllib.parse.unquote(filename or "")
-    if not decoded or "/" in decoded or "\\" in decoded or ".." in decoded:
+    if not decoded or "\x00" in decoded or "/" in decoded or "\\" in decoded or ".." in decoded:
         return None
-    base = os.path.abspath(ne_paths.OUTPUT_DIR)
-    full = os.path.abspath(os.path.join(base, decoded))
-    if not full.startswith(base + os.sep):
+    real_base = os.path.realpath(ne_paths.OUTPUT_DIR)
+    real_target = os.path.realpath(os.path.join(real_base, decoded))
+    try:
+        if os.path.commonpath([real_base, real_target]) != real_base or real_target == real_base:
+            return None
+    except ValueError:
         return None
-    if not os.path.isfile(full):
+    if not os.path.isfile(real_target):
         return None
-    return full
+    return real_target
 
 
 def open_in_terminal(tool_key, use_sudo=False):
@@ -211,8 +246,8 @@ def open_in_terminal(tool_key, use_sudo=False):
 
     if system == "darwin":
         sudo_prefix = "sudo " if want_sudo else ""
-        arg_str = " ".join(json.dumps(p) for p in launch_args)
-        shell_cmd = f"cd {json.dumps(work_cwd)} && {sudo_prefix}{json.dumps(py_exe)} {arg_str}"
+        arg_str = " ".join(shlex.quote(p) for p in launch_args)
+        shell_cmd = f"cd {shlex.quote(work_cwd)} && {sudo_prefix}{shlex.quote(py_exe)} {arg_str}"
         osa_cmd = shell_cmd.replace("\\", "\\\\").replace('"', '\\"')
         subprocess.Popen(["osascript", "-e", f'tell application "Terminal" to do script "{osa_cmd}"',
                           "-e", 'tell application "Terminal" to activate'])
@@ -227,7 +262,7 @@ def open_in_terminal(tool_key, use_sudo=False):
 
     # Linux
     prefix = ["sudo", py_exe, *launch_args] if want_sudo else [py_exe, *launch_args]
-    cmd_str = " ".join(json.dumps(p) for p in prefix) + "; echo; read -p 'Press Enter to close...'"
+    cmd_str = " ".join(shlex.quote(p) for p in prefix) + "; echo; read -p 'Press Enter to close...'"
     for term_cmd in (
         ["x-terminal-emulator", "-e", "bash", "-c", cmd_str],
         ["gnome-terminal", "--", "bash", "-c", cmd_str],
@@ -244,9 +279,19 @@ def open_in_terminal(tool_key, use_sudo=False):
 class JobManager:
     """จัดการงานสแกนเบื้องหลังแบบ thread-safe"""
 
-    def __init__(self):
+    def __init__(self, max_jobs=100):
         self._lock = threading.Lock()
         self._jobs = {}
+        self._max_jobs = max(1, int(max_jobs))
+
+    def _prune_locked(self):
+        if len(self._jobs) <= self._max_jobs:
+            return
+        for jid in list(self._jobs.keys()):
+            if len(self._jobs) <= self._max_jobs:
+                break
+            if self._jobs[jid].get("status") != "running":
+                self._jobs.pop(jid, None)
 
     def start_job(self, kind, fn):
         job_id = uuid.uuid4().hex[:10]
@@ -261,6 +306,7 @@ class JobManager:
         }
         with self._lock:
             self._jobs[job_id] = record
+            self._prune_locked()
 
         def _worker():
             try:
@@ -269,11 +315,13 @@ class JobManager:
                     record["status"] = "done"
                     record["result"] = res
                     record["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                    self._prune_locked()
             except Exception as exc:
                 with self._lock:
                     record["status"] = "error"
                     record["error"] = str(exc)
                     record["finished_at"] = datetime.now().isoformat(timespec="seconds")
+                    self._prune_locked()
 
         t = threading.Thread(target=_worker, daemon=True)
         t.start()
@@ -415,7 +463,7 @@ def _run_port_scan_task(target, preset="quick", custom_ports=""):
         ports = preset_map.get(preset, port_scanner.QUICK_PORTS)
     if not ports:
         raise ValueError("No valid ports selected")
-    results = port_scanner.run_port_scan(target, ports, threads=100, timeout=1.0)
+    results = port_scanner.run_port_scan(target, ports, max_threads=100, timeout=1.0)
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
     fname = f"port_scan_{ts}.json"
     port_scanner.export_results(target, results, fname)
@@ -430,7 +478,8 @@ def _run_vuln_scan_task(target):
     if findings is None:
         findings = []
     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-    fname = f"vuln_report_{target.replace('/', '_')}_{ts}.json"
+    safe_target = re.sub(r"\.{2,}", ".", re.sub(r"[^A-Za-z0-9._-]", "_", target)).strip("._") or "target"
+    fname = f"vuln_report_{safe_target}_{ts}.json"
     vuln_scanner.export_report(target, findings, 0.0, fname)
     counts = {}
     for f in findings:
@@ -449,8 +498,9 @@ def _run_map_task(
 ):
     clean_name = str(network_name or "").strip()
     if input_file:
+        safe_input = resolve_safe_input_file(input_file)
         hosts, meta, existing_topo = network_mapper.load_hosts_from_file(
-            input_file, online_oui=online_oui
+            safe_input, online_oui=online_oui
         )
         if clean_name:
             meta["network_name"] = clean_name
@@ -1263,7 +1313,15 @@ loadInputs();
 """
 
 
-def create_server(host="127.0.0.1", port=8765, token=None):
+def is_loopback_host(host):
+    """ตรวจสอบว่า host เป็น loopback address (127.0.0.1, ::1, localhost)"""
+    h = str(host or "").strip().lower()
+    if h.startswith("[") and h.endswith("]"):
+        h = h[1:-1]
+    return h in ("127.0.0.1", "::1", "localhost")
+
+
+def create_server(host="127.0.0.1", port=8765, token=None, allow_remote=False):
     """สร้าง ThreadingHTTPServer สำหรับ NE_Scan Local Web UI"""
     csrf_token = token or secrets.token_urlsafe(24)
     jobs = JobManager()
@@ -1272,11 +1330,17 @@ def create_server(host="127.0.0.1", port=8765, token=None):
         def log_message(self, fmt, *args):
             return  # Keep terminal clean
 
-        def _send_bytes(self, status, data, content_type):
+        def _send_bytes(self, status, data, content_type, extra_headers=None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("X-Frame-Options", "SAMEORIGIN")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if extra_headers:
+                for hdr_name, hdr_val in extra_headers.items():
+                    self.send_header(hdr_name, hdr_val)
             self.end_headers()
             self.wfile.write(data)
 
@@ -1284,8 +1348,43 @@ def create_server(host="127.0.0.1", port=8765, token=None):
             raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
             self._send_bytes(status, raw, "application/json; charset=utf-8")
 
+        def _check_host(self):
+            if getattr(self.server, "allow_remote", False):
+                return True
+            host_hdr = (self.headers.get("Host") or "").strip().lower()
+            if not host_hdr:
+                return False
+            addr = getattr(self.server, "server_address", ("127.0.0.1", 8765))
+            bound_host = str(addr[0]).strip().lower()
+            bound_port = int(addr[1])
+            allowed_names = {"127.0.0.1", "localhost", "[::1]"}
+            is_unspecified = False
+            if bound_host:
+                try:
+                    is_unspecified = ipaddress.ip_address(bound_host.strip("[]")).is_unspecified
+                except ValueError:
+                    is_unspecified = False
+            if bound_host and not is_unspecified:
+                allowed_names.add(
+                    f"[{bound_host}]" if ":" in bound_host and not bound_host.startswith("[") else bound_host
+                )
+            allowed_hosts = {f"{name}:{bound_port}" for name in allowed_names}
+            if bound_port == 80:
+                allowed_hosts.update(allowed_names)
+            return host_hdr in allowed_hosts
+
         def _read_json_body(self):
-            length = int(self.headers.get("Content-Length", "0") or 0)
+            raw_len = self.headers.get("Content-Length")
+            if raw_len is None:
+                return {}
+            stripped_len = raw_len.strip()
+            if not re.fullmatch(r"[0-9]+", stripped_len):
+                self._send_json(400, {"ok": False, "error": "Invalid Content-Length header"})
+                return None
+            length = int(stripped_len)
+            if length > MAX_REQUEST_BODY_BYTES:
+                self._send_json(413, {"ok": False, "error": "Payload Too Large"})
+                return None
             if length <= 0:
                 return {}
             raw = self.rfile.read(length).decode("utf-8", errors="ignore")
@@ -1300,6 +1399,9 @@ def create_server(host="127.0.0.1", port=8765, token=None):
             return bool(sent) and secrets.compare_digest(sent, csrf_token)
 
         def do_GET(self):
+            if not self._check_host():
+                self._send_json(403, {"ok": False, "error": "Invalid Host header"})
+                return
             parsed = urllib.parse.urlparse(self.path)
             path = parsed.path
             qs = urllib.parse.parse_qs(parsed.query)
@@ -1339,7 +1441,12 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                     self._send_json(404, {"ok": False, "error": "Preview not found"})
                     return
                 html = network_mapper.render_html_map_str(topo).encode("utf-8")
-                self._send_bytes(200, html, "text/html; charset=utf-8")
+                self._send_bytes(
+                    200,
+                    html,
+                    "text/html; charset=utf-8",
+                    extra_headers={"Content-Security-Policy": REPORT_HTML_CSP},
+                )
                 return
             if path.startswith("/files/"):
                 fname = path[len("/files/"):]
@@ -1347,19 +1454,31 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                 if fpath is None:
                     self._send_json(404, {"ok": False, "error": "File not found"})
                     return
+                ext = os.path.splitext(fpath)[1].lower()
+                if ext not in ALLOWED_OUTPUT_EXTS:
+                    self._send_json(403, {"ok": False, "error": "File type not allowed"})
+                    return
                 ctype = mimetypes.guess_type(fpath)[0] or "application/octet-stream"
+                extra_headers = None
+                if ext in (".html", ".htm"):
+                    extra_headers = {"Content-Security-Policy": REPORT_HTML_CSP}
                 with open(fpath, "rb") as f:
-                    self._send_bytes(200, f.read(), ctype)
+                    self._send_bytes(200, f.read(), ctype, extra_headers=extra_headers)
                 return
 
             self._send_json(404, {"ok": False, "error": "Not found"})
 
         def do_POST(self):
+            if not self._check_host():
+                self._send_json(403, {"ok": False, "error": "Invalid Host header"})
+                return
             if not self._check_csrf():
                 self._send_json(403, {"ok": False, "error": "Invalid CSRF token"})
                 return
             path = urllib.parse.urlparse(self.path).path
             body = self._read_json_body()
+            if body is None:
+                return
 
             if path == "/api/scan/network":
                 target = str(body.get("target", "")).strip()
@@ -1415,6 +1534,12 @@ def create_server(host="127.0.0.1", port=8765, token=None):
                 if not target and not input_file:
                     self._send_json(400, {"ok": False, "error": "Target or input file is required"})
                     return
+                if input_file:
+                    try:
+                        input_file = resolve_safe_input_file(input_file)
+                    except ValueError as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                        return
                 jid = jobs.start_job(
                     "map",
                     lambda: _run_map_task(
@@ -1500,13 +1625,18 @@ def create_server(host="127.0.0.1", port=8765, token=None):
     server = ThreadingHTTPServer((host, port), NEScanRequestHandler)
     server.csrf_token = csrf_token
     server.jobs = jobs
+    server.allow_remote = bool(allow_remote)
     return server
 
 
-def run_gui(host="127.0.0.1", port=8765, open_browser=True):
+def run_gui(host="127.0.0.1", port=8765, open_browser=True, allow_remote=False):
     """เปิด Local Web Dashboard พร้อมเปิด Browser อัตโนมัติ"""
+    if not is_loopback_host(host) and not allow_remote:
+        raise ValueError(
+            f"Refusing to bind non-loopback host {host!r} without explicit allow_remote=True"
+        )
     chosen_port = find_available_port(host=host, preferred=port)
-    server = create_server(host=host, port=chosen_port)
+    server = create_server(host=host, port=chosen_port, allow_remote=allow_remote)
     url = f"http://{host}:{chosen_port}/"
     state_path = os.path.join(ne_paths.DATA_DIR, "gui_server.state")
     try:
@@ -1522,6 +1652,8 @@ def run_gui(host="127.0.0.1", port=8765, open_browser=True):
                 },
                 fh,
             )
+        if os.name == "posix":
+            os.chmod(state_path, 0o600)
     except OSError:
         pass
     print(f"{ne_version.display_app_name()} {ne_version.format_version_banner()} Desktop UI running at {url}")
@@ -1550,8 +1682,20 @@ def main(argv=None):
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (default: 127.0.0.1)")
     parser.add_argument("--port", type=int, default=8765, help="Preferred port (default: 8765)")
     parser.add_argument("--no-open", action="store_true", help="ไม่เปิด Browser อัตโนมัติ")
+    parser.add_argument(
+        "--allow-remote",
+        action="store_true",
+        help="Allow binding to a non-loopback address (explicit opt-in)",
+    )
     args = parser.parse_args(argv)
-    run_gui(host=args.host, port=args.port, open_browser=not args.no_open)
+    if not is_loopback_host(args.host) and not args.allow_remote:
+        parser.error("--host with a non-loopback address requires explicit --allow-remote")
+    run_gui(
+        host=args.host,
+        port=args.port,
+        open_browser=not args.no_open,
+        allow_remote=args.allow_remote,
+    )
 
 
 if __name__ == "__main__":

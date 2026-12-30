@@ -12,8 +12,10 @@ Usage:
 """
 
 from ne_paths import out_path, find_inputs
+import html
 import json
 import os
+import re
 import sys
 import argparse
 import glob
@@ -24,8 +26,8 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline';">
 <title>NE Scan — Security Report</title>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
   :root {
     --bg: #0d1117; --bg2: #161b22; --bg3: #1c2128;
@@ -175,6 +177,11 @@ HTML_TEMPLATE = """<!DOCTYPE html>
 </html>"""
 
 
+def _esc(value):
+    """Escape HTML special characters and quotes for safe report rendering."""
+    return html.escape(str(value), quote=True)
+
+
 def get_device_class(device_type):
     dt = device_type.lower()
     if 'camera' in dt or 'hikvision' in dt or 'dahua' in dt:
@@ -204,14 +211,16 @@ def build_network_section(data):
 
     rows = ""
     for r in data:
-        ip = r.get('ip', '-')
-        mac = r.get('mac', '-')
-        hostname = r.get('hostname', 'N/A')
-        vendor = r.get('vendor', 'Unknown')
-        device_type = r.get('device_type', '❓ Unknown')
-        os_g = r.get('os', 'Unknown')
-        os_cls = get_os_class(os_g)
-        dev_cls = get_device_class(device_type)
+        ip = _esc(r.get('ip', '-'))
+        mac = _esc(r.get('mac', '-'))
+        hostname = _esc(r.get('hostname', 'N/A'))
+        vendor = _esc(r.get('vendor', 'Unknown'))
+        device_type_raw = str(r.get('device_type', '❓ Unknown'))
+        os_raw = str(r.get('os', 'Unknown'))
+        os_cls = get_os_class(os_raw)
+        dev_cls = get_device_class(device_type_raw)
+        device_type = _esc(device_type_raw)
+        os_g = _esc(os_raw)
 
         rows += f"""<tr>
           <td class="ip">{ip}</td>
@@ -264,16 +273,22 @@ def build_port_section(data):
     rows = ""
     open_count = sum(1 for p in data if p.get('state') == 'OPEN')
     for p in data:
-        state = p.get('state', '-')
-        state_cls = 'port-open' if state == 'OPEN' else 'port-filtered'
-        banner = p.get('banner', '') or '-'
+        state_raw = str(p.get('state', '-'))
+        state_cls = 'port-open' if state_raw == 'OPEN' else 'port-filtered'
+        banner_raw = str(p.get('banner', '') or '-')[:80]
+        target_ip = _esc(p.get('target_ip', p.get('port', '')))
+        port_val = _esc(p.get('port', '-'))
+        proto_val = _esc(p.get('proto', 'TCP'))
+        state_val = _esc(state_raw)
+        service_val = _esc(p.get('service', '-'))
+        banner_val = _esc(banner_raw)
         rows += f"""<tr>
-          <td class="ip">{p.get('target_ip', p.get('port',''))}</td>
-          <td class="port">{p.get('port', '-')}</td>
-          <td>{p.get('proto', 'TCP')}</td>
-          <td><span class="{state_cls}">{state}</span></td>
-          <td class="service">{p.get('service', '-')}</td>
-          <td style="color:var(--muted);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{banner[:80]}</td>
+          <td class="ip">{target_ip}</td>
+          <td class="port">{port_val}</td>
+          <td>{proto_val}</td>
+          <td><span class="{state_cls}">{state_val}</span></td>
+          <td class="service">{service_val}</td>
+          <td style="color:var(--muted);max-width:300px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{banner_val}</td>
         </tr>"""
 
     summary = f"""<div class="summary-grid">
@@ -332,22 +347,27 @@ def build_vuln_section(data):
         </div>"""
         for f in sev_findings:
             fix_class = "finding-fix" if f.get('recommendation') else ""
+            sev_safe = _esc(sev)
+            title_safe = _esc(f.get('title', f.get('detail', '-')))
+            module_safe = _esc(f.get('module', '-'))
+            desc_safe = _esc(f.get('description', f.get('detail', '-')))
+            rec_safe = _esc(f.get('recommendation', '-'))
             findings_html += f"""<div class="finding">
               <div class="finding-title">
-                <span class="sev sev-{sev}">{sev}</span>
-                {f.get('title', f.get('detail', '-'))}
+                <span class="sev sev-{sev_safe}">{sev_safe}</span>
+                {title_safe}
               </div>
               <div class="finding-row">
                 <span class="finding-label">Module</span>
-                <span class="finding-value">{f.get('module', '-')}</span>
+                <span class="finding-value">{module_safe}</span>
               </div>
               <div class="finding-row">
                 <span class="finding-label">Detail</span>
-                <span class="finding-value">{f.get('description', f.get('detail', '-'))}</span>
+                <span class="finding-value">{desc_safe}</span>
               </div>
               <div class="finding-row">
                 <span class="finding-label">Fix</span>
-                <span class="finding-value {fix_class}">{f.get('recommendation', '-')}</span>
+                <span class="finding-value {fix_class}">{rec_safe}</span>
               </div>
             </div>"""
 
@@ -380,12 +400,13 @@ def build_vuln_section(data):
       <span style="color:var(--muted);font-size:12px;margin-left:12px">Risk Score: {risk_score} | Total: {total} findings</span>
     </div>"""
 
+    target_safe = _esc(target)
     section = f"""<div class="section">
       <div class="section-header">
         <div class="section-title">🛡️ Vulnerability Findings
           <span class="badge">{total} findings</span>
         </div>
-        <span style="color:var(--muted);font-size:12px">Target: {target}</span>
+        <span style="color:var(--muted);font-size:12px">Target: {target_safe}</span>
       </div>
       {findings_html if findings_html else '<div style="padding:20px;color:var(--muted);text-align:center">ไม่พบช่องโหว่</div>'}
     </div>"""
@@ -426,19 +447,27 @@ def _build_topology_fallback(data):
     ]
     rows = ""
     for n in nodes:
-        ports = ", ".join(f"{p.get('port')}/{p.get('service')}" for p in n.get('open_ports', [])) or "-"
+        ports = _esc(", ".join(f"{p.get('port')}/{p.get('service')}" for p in n.get('open_ports', [])) or "-")
+        ip_safe = _esc(n.get('ip', '-'))
+        mac_safe = _esc(n.get('mac', '-'))
+        icon_safe = _esc(n.get('icon', ''))
+        role_safe = _esc(n.get('role_label', '-'))
+        vendor_safe = _esc(n.get('vendor', 'Unknown'))
+        host_safe = _esc(n.get('hostname', 'N/A'))
+        os_safe = _esc(n.get('os', 'Unknown'))
         rows += f"""<tr>
-          <td class="ip">{n.get('ip', '-')}</td>
-          <td class="mac">{n.get('mac', '-')}</td>
-          <td>{n.get('icon', '')} {n.get('role_label', '-')}</td>
-          <td class="vendor">{n.get('vendor', 'Unknown')}</td>
-          <td>{n.get('hostname', 'N/A')}</td>
-          <td>{n.get('os', 'Unknown')}</td>
+          <td class="ip">{ip_safe}</td>
+          <td class="mac">{mac_safe}</td>
+          <td>{icon_safe} {role_safe}</td>
+          <td class="vendor">{vendor_safe}</td>
+          <td>{host_safe}</td>
+          <td>{os_safe}</td>
           <td class="port">{ports}</td>
         </tr>"""
+    subnet_count = _esc(data.get('summary', {}).get('subnet_count', 0))
     summary = f"""<div class="summary-grid">
       <div class="card online"><div class="num">{len(nodes)}</div><div class="label">Mapped Devices</div></div>
-      <div class="card info"><div class="num">{data.get('summary', {}).get('subnet_count', 0)}</div><div class="label">Subnets</div></div>
+      <div class="card info"><div class="num">{subnet_count}</div><div class="label">Subnets</div></div>
     </div>"""
     section = f"""<div class="section">
       <div class="section-header">
@@ -508,22 +537,29 @@ def generate_html_report(json_file, output_file=None):
             summary_html, content_html = result
     else:
         # Generic JSON display
+        raw_json = _esc(json.dumps(data, indent=2, ensure_ascii=False)[:5000])
         content_html = f"""<div class="section">
           <div class="section-header"><div class="section-title">📄 Raw Data</div></div>
-          <pre style="padding:20px;color:var(--muted);overflow-x:auto;font-size:12px">{json.dumps(data, indent=2, ensure_ascii=False)[:5000]}</pre>
+          <pre style="padding:20px;color:var(--muted);overflow-x:auto;font-size:12px">{raw_json}</pre>
         </div>"""
 
-    # Render template
-    html = HTML_TEMPLATE
-    html = html.replace('__TARGET__', str(target))
-    html = html.replace('__SCAN_TIME__', str(scan_time))
-    html = html.replace('__SOURCE__', os.path.basename(json_file))
-    html = html.replace('__GEN_TIME__', datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
-    html = html.replace('__SUMMARY_SECTION__', summary_html)
-    html = html.replace('__CONTENT_SECTION__', content_html)
+    # Render template in a single pass so values cannot trigger secondary replacements
+    replacements = {
+        '__TARGET__': _esc(target),
+        '__SCAN_TIME__': _esc(scan_time),
+        '__SOURCE__': _esc(os.path.basename(json_file)),
+        '__GEN_TIME__': _esc(datetime.now().strftime('%Y-%m-%d %H:%M:%S')),
+        '__SUMMARY_SECTION__': summary_html,
+        '__CONTENT_SECTION__': content_html,
+    }
+    html_out = re.sub(
+        r'__(TARGET|SCAN_TIME|SOURCE|GEN_TIME|SUMMARY_SECTION|CONTENT_SECTION)__',
+        lambda m: replacements[m.group(0)],
+        HTML_TEMPLATE,
+    )
 
     with open(output_file, 'w', encoding='utf-8') as f:
-        f.write(html)
+        f.write(html_out)
 
     return output_file
 

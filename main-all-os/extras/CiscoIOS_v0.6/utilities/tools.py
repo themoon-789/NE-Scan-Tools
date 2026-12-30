@@ -31,10 +31,15 @@ except ImportError:
     timedInput = None
 
 try:
+    import paramiko as _paramiko
     from paramiko import SSHClient, AutoAddPolicy, SSHException, AuthenticationException
+    RejectPolicy = getattr(_paramiko, "RejectPolicy", None)
+    WarningPolicy = getattr(_paramiko, "WarningPolicy", None)
 except ImportError:
     SSHClient = None
     AutoAddPolicy = None
+    RejectPolicy = None
+    WarningPolicy = None
 
     class SSHException(Exception):
         pass
@@ -88,6 +93,7 @@ class Common:
         self.look_for_keys = False
         self.allow_agent = False
         self.ssh_timeout = 10  # Seconds
+        self.strict_host_key = True
         self.sessions_limit = ""  # Number of concurrent SSH sessions
         # Telnet connection parameters
         self.telnet_port = 23  # Default SSH port
@@ -632,6 +638,7 @@ class Common:
                     self.look_for_keys = data["look_for_keys"]
                     self.allow_agent = data["allow_agent"]
                     self.ssh_timeout = data["timeout"]
+                    self.strict_host_key = bool(data.get("strict_host_key", self.strict_host_key))
                     self.rprint([("[", "dim")], newline=False)
                     self.rprint([("OK", "italic green")], newline=False)
                     self.rprint([("]", "dim")], newline=True)
@@ -824,7 +831,7 @@ class Common:
             else:
                 remote_conn.close()
                 self.rprint([(f"passed.", "italic green")], newline=True)
-                self.bypass_authen = True, msg
+                self.bypass_authen = True
             # Return the authentication status and any error message
             return status_check, msg
         else:  
@@ -840,9 +847,8 @@ class Common:
         self.rprint([("\n↳ Launching program, please wait", "italic dim")], newline=False)
         self.delay_progress()
    
-    def secure_ssh(self, ip, enable=False, max_retries=3, retry_delay=3):
+    def secure_ssh(self, ip, enable=False, max_retries=3, retry_delay=3, strict_host_key=None):
         ssh_client_cls = resolve_symbol(SSHClient, "paramiko", "SSHClient")
-        auto_add_cls = resolve_symbol(AutoAddPolicy, "paramiko", "AutoAddPolicy")
 
         if not self.username:
             self.load_credential()
@@ -852,7 +858,22 @@ class Common:
         status = False
         error = "Connection timed out"
         ssh = ssh_client_cls()
-        ssh.set_missing_host_key_policy(auto_add_cls())
+        if hasattr(ssh, "load_system_host_keys"):
+            ssh.load_system_host_keys()
+
+        strict = self.strict_host_key if strict_host_key is None else strict_host_key
+        pm_mod = sys.modules.get("paramiko")
+        if strict == "auto":
+            policy_cls = resolve_symbol(AutoAddPolicy, "paramiko", "AutoAddPolicy")
+        elif strict:
+            policy_cls = RejectPolicy if RejectPolicy is not None else getattr(pm_mod, "RejectPolicy", None)
+            if policy_cls is None:
+                policy_cls = resolve_symbol(AutoAddPolicy, "paramiko", "AutoAddPolicy")
+        else:
+            policy_cls = WarningPolicy if WarningPolicy is not None else getattr(pm_mod, "WarningPolicy", None)
+            if policy_cls is None:
+                policy_cls = resolve_symbol(AutoAddPolicy, "paramiko", "AutoAddPolicy")
+        ssh.set_missing_host_key_policy(policy_cls())
 
         for attempt in range(1, max_retries + 1):
             try:
@@ -1007,9 +1028,9 @@ class Common:
                     if check_error and any(err in output.lower() for err in error_flag):
                         status = False
                         error_msg = "Command execution failed due to error in output"
-            except: 
+            except Exception as exc:
                 status = False
-                error_msg = "Connection error" if "Timeout" in error else "Connection error"
+                error_msg = "Connection error" if "Timeout" in str(exc) else f"Connection error: {exc}"
                 
         if logging:
             self.session_log(ip, hostname, output)
@@ -1019,10 +1040,29 @@ class Common:
         return output, status, error_msg
 
     def session_log(self, ip, hostname, logging):
-        folder_path = f"{self.parentdir}{self.os_slash}{self.baseline_dir}{self.os_slash}{hostname}_{ip}{self.os_slash}"
+        safe_host = re.sub(r"[^A-Za-z0-9_.-]", "_", str(hostname or "unknown"))
+        safe_host = re.sub(r"\.{2,}", "_", safe_host).strip("._") or "unknown"
+        safe_ip = re.sub(r"[^A-Za-z0-9_.-]", "_", str(ip or "unknown"))
+        safe_ip = re.sub(r"\.{2,}", "_", safe_ip).strip("._") or "unknown"
+        folder_path = f"{self.parentdir}{self.os_slash}{self.baseline_dir}{self.os_slash}{safe_host}_{safe_ip}{self.os_slash}"
         os.makedirs(folder_path, exist_ok=True)
-        with open(f"{folder_path}session_log.txt", 'a') as logging_file:
-            logging_file.write(logging)
+        text = "" if logging is None else str(logging)
+        text = re.sub(r"([a-zA-Z][a-zA-Z0-9+.-]*://[^:@/\s]+):([^\s/]+)@", r"\1:****@", text)
+        for secret in (self.ftp_pass, self.password, self.enable):
+            if not secret:
+                continue
+            s = str(secret)
+            if len(s) >= 3:
+                text = text.replace(s, "****")
+            else:
+                text = re.sub(rf"(?m)^{re.escape(s)}(?=\r?$)", "****", text)
+                text = re.sub(
+                    rf"(?i)((?:password|passwd|pass|enable)\s*[:=]\s*){re.escape(s)}(?=\s|$)",
+                    r"\1****",
+                    text,
+                )
+        with open(f"{folder_path}session_log.txt", "a", encoding="utf-8") as logging_file:
+            logging_file.write(text)
 
     def format_cell(self, value, center_dash=False, style="", align="left", text_color=""):
         text_cls = resolve_symbol(Text, "rich.text", "Text")
@@ -1468,9 +1508,8 @@ class Common:
                 sn_list.append(sn)
                 priority_list.append(sw.get("priority"))
         
-            # If you're intentionally taking index 1
-            self.device_ip[ip]["pid"] = pid_list[0] if len(pid_list) > 1 else "-"
-            self.device_ip[ip]["sn"] = sn_list[0] if len(sn_list) > 1 else "-"
+            self.device_ip[ip]["pid"] = pid_list[0] if pid_list else "-"
+            self.device_ip[ip]["serial"] = sn_list[0] if sn_list else "-"
 
             return chassis_num, priority_list, pid_list, sn_list
 
@@ -1502,7 +1541,7 @@ class Common:
 
         # Store results back into self.device_ip
         self.device_ip[ip]["pid"] = pid
-        self.device_ip[ip]["sn"] = sn
+        self.device_ip[ip]["serial"] = sn
         return "-", "-", pid, sn
 
     def check_stack(self, ip, remote_conn, hostname):
@@ -1930,7 +1969,7 @@ class IOS:
             else: 
                 return False, f"🚫 Error setting bootvar to {hostname}"
         
-        return False
+        return False, f"🚫 Error saving config on {hostname}"
    
 class IOSXE:
     def __init__(self):

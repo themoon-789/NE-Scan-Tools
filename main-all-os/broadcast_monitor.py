@@ -597,8 +597,12 @@ def list_interfaces():
                         name = item.get("Name", f"Interface {idx}")
                         desc = item.get("InterfaceDescription", "Active")[:28]
                         mac = item.get("MacAddress", "-")
-                        ip_ps = f"(Get-NetIPAddress -InterfaceAlias '{name}' -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress"
-                        ip_out = subprocess.run(["powershell", "-NoProfile", "-Command", ip_ps], capture_output=True, text=True, timeout=3).stdout.strip()
+                        ip_ps = "(Get-NetIPAddress -InterfaceAlias $env:NE_IFACE -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress"
+                        ip_out = subprocess.run(
+                            ["powershell", "-NoProfile", "-Command", ip_ps],
+                            capture_output=True, text=True, timeout=3,
+                            env={**os.environ, "NE_IFACE": str(name)},
+                        ).stdout.strip()
                         ip_val = ip_out.splitlines()[0] if ip_out else "-"
                         print(f"  {Colors.DIM}{idx:>3}.{Colors.RESET} "
                               f"{Colors.GREEN}{name:<25}{Colors.RESET} "

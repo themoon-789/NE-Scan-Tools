@@ -26,19 +26,30 @@ import ne_version
 
 def _run_bundled_module(module_relpath, extra_args=None):
     """รันสคริปต์ย่อยภายใน bundle (ใช้เมื่อรันจาก PyInstaller .exe)"""
-    bundle_dir = os.path.abspath(ne_paths.get_bundle_dir())
-    script_path = os.path.abspath(os.path.join(bundle_dir, module_relpath))
-    if not (script_path == bundle_dir or script_path.startswith(bundle_dir + os.sep)):
+    if (
+        not module_relpath
+        or "\x00" in module_relpath
+        or os.path.isabs(module_relpath)
+        or module_relpath.startswith(("/", "\\"))
+    ):
         raise ValueError(f"Unsafe module path: {module_relpath}")
-    if not os.path.isfile(script_path):
+    real_base = os.path.realpath(ne_paths.get_bundle_dir())
+    real_target = os.path.realpath(os.path.join(real_base, module_relpath))
+    try:
+        common = os.path.commonpath([real_base, real_target])
+    except ValueError as exc:
+        raise ValueError(f"Unsafe module path: {module_relpath}") from exc
+    if common != real_base or real_target == real_base:
+        raise ValueError(f"Unsafe module path: {module_relpath}")
+    if not os.path.isfile(real_target):
         raise FileNotFoundError(f"Bundled script not found: {module_relpath}")
-    script_parent = os.path.dirname(script_path)
+    script_parent = os.path.dirname(real_target)
     if script_parent not in sys.path:
         sys.path.insert(0, script_parent)
     saved_argv = sys.argv
-    sys.argv = [script_path, *(extra_args or [])]
+    sys.argv = [real_target, *(extra_args or [])]
     try:
-        runpy.run_path(script_path, run_name="__main__")
+        runpy.run_path(real_target, run_name="__main__")
     finally:
         sys.argv = saved_argv
 

@@ -1,5 +1,6 @@
 """Mocked unit tests for app_launcher.py (100% function coverage)."""
 
+import os
 import unittest
 from unittest import mock
 
@@ -35,8 +36,20 @@ class TestAppLauncher(unittest.TestCase):
                 app_launcher.main(["--run-module", "extras/tool.py", "--port", "2222"])
                 m_run.assert_called_once()
             with mock.patch("app_launcher.ne_paths.get_bundle_dir", return_value=str(tmp)):
-                with self.assertRaises(ValueError):
-                    app_launcher._run_bundled_module("../escape.py")
+                for unsafe in ("../escape.py", "", "bad\x00.py", "/etc/passwd", "\\windows\\win.ini", "."):
+                    with self.subTest(unsafe=unsafe):
+                        with self.assertRaises(ValueError):
+                            app_launcher._run_bundled_module(unsafe)
+                if hasattr(os, "symlink"):
+                    outside = tmp.parent / f"outside_{tmp.name}.py"
+                    outside.write_text("print('outside')\n", encoding="utf-8")
+                    link = tmp / "sym_escape.py"
+                    try:
+                        os.symlink(str(outside), str(link))
+                        with self.assertRaises(ValueError):
+                            app_launcher._run_bundled_module("sym_escape.py")
+                    finally:
+                        outside.unlink(missing_ok=True)
                 with self.assertRaises(FileNotFoundError):
                     app_launcher._run_bundled_module("missing.py")
 

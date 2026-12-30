@@ -547,10 +547,88 @@ class TestCiscoToolsCore(unittest.TestCase):
                 ok, _ = ios_obj.install("10.1.1.1", conn, "SW1", "img.bin", "flash:")
                 self.assertFalse(ok)
             with patch.object(common, "send_command", return_value=("", False, "err")):
-                self.assertFalse(ios_obj.install("10.1.1.1", conn, "SW1", "img.bin", "flash:"))
+                ok, msg = ios_obj.install("10.1.1.1", conn, "SW1", "img.bin", "flash:")
+                self.assertFalse(ok)
+                self.assertIn("Error saving config", msg)
 
             common.reset_status()
             self.assertTrue(common.device_ip["10.1.1.1"]["status"])
+
+    def test_m3_security_and_bug_regressions(self):
+        with isolated_cisco_env() as (tmpdir, common, _):
+            common.device_ip = {"10.1.1.1": make_device_entry()}
+            common.username = "u"
+            common.password = "SecretPass123!"
+            common.enable = "EnablePass456!"
+            common.ftp_pass = "FtpSecret789!"
+
+            # QA-08: authen_check sets bool True (not a 2-tuple)
+            fake_conn = FakeSSHChannel()
+            with patch.object(common, "secure_ssh", return_value=(fake_conn, True, "")):
+                ok_auth, _ = common.authen_check()
+                self.assertTrue(ok_auth)
+                self.assertIs(common.bypass_authen, True)
+
+            # QA-09: send_command handles send() exception cleanly without UnboundLocalError
+            err_send_conn = FakeSSHChannel()
+            err_send_conn.send = MagicMock(side_effect=OSError("Timeout while sending"))
+            _, ok_cmd, err_cmd = common.send_command("10.1.1.1", "R1", err_send_conn, "show ver", "#", logging=False)
+            self.assertFalse(ok_cmd)
+            self.assertIn("Connection error", err_cmd)
+
+            # QA-10: single-member stack retains PID and writes "serial" key
+            common.device_ip["10.1.1.1"]["properties"]["stack_switch"] = True
+            common.device_ip["10.1.1.1"]["properties"]["switch_number"] = {
+                "1": {"pid": "C9200L-24P", "serial": "FDO9999", "role": "Active", "priority": "15", "state": "Ready"}
+            }
+            with patch.object(common, "check_stack"):
+                ch, pr, pids, sns = common.get_pid_sn("10.1.1.1", fake_conn, "SW1")
+            self.assertEqual(len(ch), 1)
+            self.assertEqual(common.device_ip["10.1.1.1"]["pid"], "C9200L-24P")
+            self.assertEqual(common.device_ip["10.1.1.1"]["serial"], "FDO9999")
+
+            # Single non-stack device fallback also populates "serial" key
+            common.device_ip["10.1.1.2"] = make_device_entry()
+            with patch.object(common, "check_stack"), patch.object(
+                common, "send_command", return_value=("PID: C2960L-24TS , VID: V01 , SN: FOC1234\n", True, "")
+            ):
+                common.get_pid_sn("10.1.1.2", fake_conn, "SW2")
+            self.assertEqual(common.device_ip["10.1.1.2"]["pid"], "C2960L-24TS")
+            self.assertEqual(common.device_ip["10.1.1.2"]["serial"], "FOC1234")
+
+            # SEC-07: secure_ssh loads system host keys and uses RejectPolicy / WarningPolicy
+            for strict_val, expected_attr in ((True, "RejectPolicy"), (False, "WarningPolicy")):
+                with self.subTest(strict_host_key=strict_val):
+                    client = FakeSSHClient(channel=FakeSSHChannel(recv_chunks=[b"SW1#"]))
+                    client.load_system_host_keys = MagicMock()
+                    client.set_missing_host_key_policy = MagicMock()
+                    pol_obj = object()
+                    with patch.object(tools, "SSHClient", return_value=client), \
+                         patch.object(tools, expected_attr, return_value=pol_obj, create=True):
+                        _, ok_ssh, _ = common.secure_ssh("10.1.1.1", strict_host_key=strict_val)
+                        self.assertTrue(ok_ssh)
+                        client.load_system_host_keys.assert_called_once()
+                        client.set_missing_host_key_policy.assert_called_once_with(pol_obj)
+
+            # SEC-08 & SEC-17: session_log redacts credentials/URL passwords (incl. '@') & inline short passwords & sanitizes hostname
+            common.password = "ab"
+            common.session_log(
+                "10.1.1.1",
+                "../../evil_host",
+                "copy ftp://ftpuser:p@ssword@10.0.0.4/c.bin flash:\n"
+                "copy ftp://ftpuser:FtpSecret789!@10.0.0.50/img.bin flash:\n"
+                "Password: ab\nEnablePass456!\n",
+            )
+            safe_log = os.path.join(tmpdir, "baseline", "evil_host_10.1.1.1", "session_log.txt")
+            self.assertTrue(os.path.isfile(safe_log))
+            with open(safe_log, "r", encoding="utf-8") as fh:
+                logged = fh.read()
+            self.assertNotIn("p@ssword", logged)
+            self.assertNotIn("FtpSecret789!", logged)
+            self.assertNotIn("Password: ab", logged)
+            self.assertNotIn("EnablePass456!", logged)
+            self.assertIn("Password: ****", logged)
+            self.assertIn("ftp://ftpuser:****@10.0.0.4/c.bin", logged)
 
 
 if __name__ == "__main__":

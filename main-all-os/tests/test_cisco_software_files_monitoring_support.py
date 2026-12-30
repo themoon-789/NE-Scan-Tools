@@ -296,7 +296,9 @@ class TestCiscoFileModules(unittest.TestCase):
             # Mode 1: Upload file via main()
             up_file.choice = "Upload file"
             with patch.object(
-                builtins, "input", side_effect=["", "", "", "test.bin", "", ""]
+                builtins, "input", side_effect=["", "", "test.bin", "", ""]
+            ), patch.object(
+                up_file.getpass, "getpass", return_value=""
             ), patch.object(common, "actionConfirm", return_value=True), patch.object(
                 common, "ftp_check_file_exists", return_value=(True, "")
             ), patch.object(
@@ -312,10 +314,21 @@ class TestCiscoFileModules(unittest.TestCase):
             ):
                 up_file.main()
 
-            # Mode 2: Upload new image
+            # Mode 2: Upload new image (SEC-08: password via getpass + masked **** in summary)
             common.device_ip = {"10.0.0.1": make_device_entry(pid="2960L", storage_name="flash:")}
+            printed_rows = []
+            orig_rprint = common.rprint
+
+            def spy_rprint(items, newline=True):
+                printed_rows.append("".join(str(txt) for txt, _ in items))
+                return orig_rprint(items, newline=newline)
+
             with patch.object(
-                builtins, "input", side_effect=["10.0.0.51", "u", "p", "Mgmt", "2121"]
+                builtins, "input", side_effect=["10.0.0.51", "u", "Mgmt", "2121"]
+            ), patch.object(
+                up_file.getpass, "getpass", return_value="SuperSecretFTP"
+            ) as m_getpass, patch.object(
+                common, "rprint", side_effect=spy_rprint
             ), patch.object(common, "actionConfirm", return_value=True), patch.object(
                 common, "secure_ssh", return_value=(conn, True, "")
             ), patch.object(common, "get_hostname", return_value="SW1"), patch.object(
@@ -332,6 +345,21 @@ class TestCiscoFileModules(unittest.TestCase):
                 side_effect=[("", True, ""), ("c2960l-universalk9-mz.152-7.E12.bin", True, "")],
             ):
                 up_file.upload(task="Upload new image")
+                m_getpass.assert_called_once()
+                self.assertTrue(any("****" in row for row in printed_rows))
+                self.assertFalse(any("SuperSecretFTP" in row for row in printed_rows))
+
+            # QA-12: execute_upload handles non-numeric free_space="-" and empty free=[] cleanly without ValueError/IndexError
+            up_file.choice = "Upload new image"
+            up_file.ftpvrf = "Mgmt"
+            for bad_free in (["-"], []):
+                with self.subTest(free=bad_free):
+                    up_file.table_data = [["10.0.0.1", "SW1", "2960L", "test.bin", "flash:", "Pending"]]
+                    with patch.object(common, "type_storage"), patch.object(
+                        common, "send_command", return_value=("", True, "")
+                    ), patch.object(common, "get_storage_info", return_value=(["500.00"], bad_free, ["-"])):
+                        up_file.execute_upload(0, "10.0.0.1", conn, "SW1", "2960L", "test.bin", "IOS", "1000")
+                    self.assertIn("Error checking free space", up_file.table_data[0][3])
 
             done_t = threading.Thread(target=lambda: None)
             done_t.start()
@@ -492,13 +520,14 @@ class TestCiscoMonitoringAndSupportModules(unittest.TestCase):
             }
 
             with patch.object(common, "secure_ssh", side_effect=fake_ssh), patch.object(
-                common, "get_hostname", return_value="R1"
+                common, "get_hostname", return_value="../../R1"
             ), patch.object(common, "query_route", return_value=(True, routes)):
                 routing_mod.main()
 
-            self.assertTrue(
-                os.path.isfile(os.path.join(tmpdir, "baseline", "R1_10.0.0.1", "00-route_table.txt"))
-            )
+            route_file = os.path.join(tmpdir, "baseline", "R1_10.0.0.1", "00-route_table.txt")
+            self.assertTrue(os.path.isfile(route_file))
+            with open(route_file, "r", encoding="utf-8") as fh:
+                self.assertIn("10.0.0.0/24", fh.read())
             routing_mod.print_summary(None)
 
     def test_tech_support_module(self):
@@ -517,13 +546,14 @@ class TestCiscoMonitoringAndSupportModules(unittest.TestCase):
                 return None, False, f"{ip}: Timeout"
 
             with patch.object(common, "secure_ssh", side_effect=fake_ssh), patch.object(
-                common, "get_hostname", side_effect=lambda ip, c: "SW1" if ip == "10.0.0.1" else ""
-            ), patch.object(common, "send_command", return_value=("tech data", True, "")):
+                common, "get_hostname", side_effect=lambda ip, c: "../../SW1" if ip == "10.0.0.1" else ""
+            ), patch.object(common, "send_command", return_value=("tech data — UTF8", True, "")):
                 tech_mod.main()
 
             folder = os.path.join(tmpdir, "baseline", "SW1_10.0.0.1")
             zips = [f for f in os.listdir(folder) if f.endswith(".zip")]
             self.assertEqual(len(zips), 1)
+            self.assertTrue(zips[0].startswith("tech_support_SW1_10.0.0.1_"))
 
     def test_summary_module(self):
         with isolated_cisco_env([sum_mod]) as (_, common, _):

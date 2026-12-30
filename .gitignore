@@ -17,10 +17,16 @@ desktop.ini
 # ─── Scan output / logs ──────────────────────────────────────────────
 *.json
 *.csv
+scan_result_*.csv
 *.log
 *.state
+gui_server.state
 *.txt
 !**/requirements.txt
+*.sqlite*
+*.db
+*.bak
+*.tmp
 reports/
 output/
 results/
@@ -39,9 +45,22 @@ dist/
 
 # ─── Sensitive / runtime files ───────────────────────────────────────
 monitor_baseline.json
+oui_cache.json
 credential.json
 **/credential.json
+remoteServer.json
+**/remoteServer.json
+devices_ip.txt
+**/devices_ip.txt
+deploy_commands.txt
+**/deploy_commands.txt
 *.pem
+*.key
+*.p12
+*.pfx
+*.crt
+id_rsa
+id_ed25519
 logs
 logs/
 session-logs/

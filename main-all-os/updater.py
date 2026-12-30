@@ -52,13 +52,38 @@ _PRE_STAGE = {
 _INVALID_VERSION = (-1, 0, 0, 0, 0)
 
 
+_REPO_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+_BRANCH_RE = re.compile(r"^[A-Za-z0-9._/-]+$")
+
+
+def _is_valid_repo(repo):
+    return isinstance(repo, str) and bool(_REPO_RE.match(repo)) and ".." not in repo
+
+
+def _is_valid_branch(branch):
+    return (
+        isinstance(branch, str)
+        and bool(_BRANCH_RE.match(branch))
+        and not branch.startswith("-")
+        and not branch.startswith("/")
+        and not branch.endswith("/")
+        and ".." not in branch
+    )
+
+
 def is_trusted_remote(remote_url, allowed_owner=ALLOWED_OWNER):
     """ตรวจสอบว่า git remote URL เป็นของเจ้าของที่อนุญาต (GitHub HTTPS/SSH)"""
     text = (remote_url or "").strip()
-    if not text or not allowed_owner:
+    if not text or not allowed_owner or re.search(r"\s", text):
         return False
-    pattern = rf"(?:^|@|//)github\.com[:/]{re.escape(allowed_owner)}/"
-    return bool(re.search(pattern, text, re.IGNORECASE))
+    owner = re.escape(allowed_owner)
+    pattern = (
+        rf"^(?:https://(?:[A-Za-z0-9._-]+@)?github\.com/"
+        rf"|ssh://(?:[A-Za-z0-9._-]+@)?github\.com/"
+        rf"|git@github\.com:)"
+        rf"{owner}/[A-Za-z0-9_.-]+(?:\.git)?$"
+    )
+    return bool(re.match(pattern, text, re.IGNORECASE))
 
 
 def is_beta_tag(tag_name):
@@ -290,6 +315,46 @@ def check_github_update(
 
     local = get_local_git_info(repo_dir=repo_dir)
     current_ver = ne_version.__version__
+    if not _is_valid_repo(repo):
+        return {
+            "ok": False,
+            "repo": repo,
+            "branch": branch,
+            "channel": active_channel,
+            "trusted_owner": ALLOWED_OWNER,
+            "author": None,
+            "current_version": f"v{current_ver}",
+            "latest_version": f"v{current_ver}",
+            "local_commit": local["commit"],
+            "remote_commit": None,
+            "update_available": False,
+            "is_prerelease": False,
+            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "notes": "",
+            "is_git_repo": local["is_git_repo"],
+            "dirty": local["dirty"],
+            "error": f"Invalid repository name: {repo}",
+        }
+    if not _is_valid_branch(branch):
+        return {
+            "ok": False,
+            "repo": repo,
+            "branch": branch,
+            "channel": active_channel,
+            "trusted_owner": ALLOWED_OWNER,
+            "author": None,
+            "current_version": f"v{current_ver}",
+            "latest_version": f"v{current_ver}",
+            "local_commit": local["commit"],
+            "remote_commit": None,
+            "update_available": False,
+            "is_prerelease": False,
+            "release_url": f"https://github.com/{DEFAULT_REPO}/releases",
+            "notes": "",
+            "is_git_repo": local["is_git_repo"],
+            "dirty": local["dirty"],
+            "error": f"Invalid branch name: {branch}",
+        }
     if not (repo or "").lower().startswith(f"{ALLOWED_OWNER.lower()}/"):
         return {
             "ok": False,
@@ -456,6 +521,12 @@ def check_github_update(
 
 def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True):
     """ดึงอัปเดตล่าสุดด้วย `git pull --ff-only` และ rebuild macOS .app อัตโนมัติ"""
+    if not _is_valid_branch(branch):
+        return {
+            "ok": False,
+            "updated": False,
+            "error": f"Invalid branch name: {branch}",
+        }
     target = repo_dir or get_repo_root()
     local = get_local_git_info(repo_dir=target)
     if not local["is_git_repo"]:
@@ -481,7 +552,7 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
 
     old_commit = local["commit"]
     try:
-        fetch_res = _run_git(["fetch", "origin", branch], target)
+        fetch_res = _run_git(["fetch", "--", "origin", branch], target)
         if fetch_res.returncode != 0:
             return {
                 "ok": False,
@@ -489,7 +560,7 @@ def apply_git_update(repo_dir=None, branch=DEFAULT_BRANCH, rebuild_mac_app=True)
                 "error": f"git fetch failed: {fetch_res.stderr.strip() or fetch_res.stdout.strip()}",
             }
 
-        pull_res = _run_git(["pull", "--ff-only", "origin", branch], target)
+        pull_res = _run_git(["pull", "--ff-only", "--", "origin", branch], target)
         if pull_res.returncode != 0:
             return {
                 "ok": False,

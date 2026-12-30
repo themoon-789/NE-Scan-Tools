@@ -275,7 +275,7 @@ def _is_valid_public_ip(ip_str):
         return False
 
 
-def get_public_ip_info(timeout=2.5):
+def get_public_ip_info(timeout=2.5, allow_http=False):
     """ดึงข้อมูล Public IP (WAN IP, ISP, Location) จากภายนอกแบบปลอดภัย (รองรับทั้งออนไลน์และออฟไลน์)"""
     headers = {"User-Agent": f"NE_Scan/{APP_VERSION}"}
 
@@ -300,32 +300,32 @@ def get_public_ip_info(timeout=2.5):
     except Exception:
         pass
 
-    # 2. ip-api.com (HTTP JSON fallback — works even if macOS Python lacks root SSL certs)
-    try:
-        raw = _fetch("http://ip-api.com/json/?fields=status,query,isp,org,as,city,country")
-        data = json.loads(raw)
-        if data.get("status") == "success":
-            ip = str(data.get("query", "")).strip()
-            if _is_valid_public_ip(ip):
-                isp = data.get("isp") or data.get("org") or data.get("as") or None
-                loc = ", ".join(filter(None, [data.get("city"), data.get("country")]))
-                return {
-                    "ip": ip,
-                    "isp": isp,
-                    "location": loc or None,
-                    "source": "ip-api.com",
-                }
-    except Exception:
-        pass
-
-    # 3 & 4. api.ipify.org (HTTPS -> HTTP plain text fallback)
-    for url in ("https://api.ipify.org", "http://api.ipify.org"):
+    # 2. ip-api.com (opt-in HTTP JSON fallback; disabled by default to avoid plaintext HTTP)
+    if allow_http:
         try:
-            ip = _fetch(url)
-            if _is_valid_public_ip(ip):
-                return {"ip": ip, "isp": None, "location": None, "source": "ipify.org"}
+            raw = _fetch("http://ip-api.com/json/?fields=status,query,isp,org,as,city,country")
+            data = json.loads(raw)
+            if data.get("status") == "success":
+                ip = str(data.get("query", "")).strip()
+                if _is_valid_public_ip(ip):
+                    isp = data.get("isp") or data.get("org") or data.get("as") or None
+                    loc = ", ".join(filter(None, [data.get("city"), data.get("country")]))
+                    return {
+                        "ip": ip,
+                        "isp": isp,
+                        "location": loc or None,
+                        "source": "ip-api.com",
+                    }
         except Exception:
             pass
+
+    # 3. api.ipify.org (HTTPS only)
+    try:
+        ip = _fetch("https://api.ipify.org")
+        if _is_valid_public_ip(ip):
+            return {"ip": ip, "isp": None, "location": None, "source": "ipify.org"}
+    except Exception:
+        pass
 
     # 5. DNS fallback via OpenDNS resolver
     system = platform.system().lower()
@@ -433,7 +433,7 @@ def get_local_network_info(detect_public_ip=False):
 
             if not gateway_ip:
                 rt = subprocess.run(
-                    ["route", "print", "0.0.0.0"],
+                    ["route", "print", "0.0.0.0"],  # nosec B104
                     capture_output=True, text=True, timeout=4
                 ).stdout
                 m = re.search(r"0\.0\.0\.0\s+0\.0\.0\.0\s+(\d{1,3}(?:\.\d{1,3}){3})", rt)
@@ -441,10 +441,11 @@ def get_local_network_info(detect_public_ip=False):
                     gateway_ip = m.group(1)
 
             if interface:
-                ps_mac = f"(Get-NetAdapter -Name '{interface}' -ErrorAction SilentlyContinue).MacAddress"
+                ps_mac = "(Get-NetAdapter -Name $env:NE_IFACE -ErrorAction SilentlyContinue).MacAddress"
                 mac_out = subprocess.run(
                     ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", ps_mac],
-                    capture_output=True, text=True, timeout=4
+                    capture_output=True, text=True, timeout=4,
+                    env={**os.environ, "NE_IFACE": str(interface)},
                 ).stdout.strip()
                 if mac_out:
                     local_mac = normalize_mac(mac_out.splitlines()[0])

@@ -44,11 +44,19 @@ class TestWindowsAudit(unittest.TestCase):
             self.assertEqual(windows_audit.check_smbv1()["status"], "FAIL")
         with mock.patch("windows_audit.run_powershell", return_value="False"):
             self.assertEqual(windows_audit.check_smbv1()["status"], "PASS")
+        for bad_out in ("Error: Access denied", "", "maybe"):
+            with self.subTest(check="smbv1", out=bad_out), \
+                 mock.patch("windows_audit.run_powershell", return_value=bad_out):
+                self.assertEqual(windows_audit.check_smbv1()["status"], "UNKNOWN")
 
         with mock.patch("windows_audit.run_powershell", return_value="0"):
             self.assertEqual(windows_audit.check_uac()["status"], "FAIL")
         with mock.patch("windows_audit.run_powershell", return_value="1"):
             self.assertEqual(windows_audit.check_uac()["status"], "PASS")
+        for bad_out in ("Error: Access denied", "", "2"):
+            with self.subTest(check="uac", out=bad_out), \
+                 mock.patch("windows_audit.run_powershell", return_value=bad_out):
+                self.assertEqual(windows_audit.check_uac()["status"], "UNKNOWN")
 
         with mock.patch("windows_audit.run_powershell", side_effect=["0", "0"]):
             self.assertEqual(windows_audit.check_rdp_nla()["status"], "FAIL")
@@ -56,17 +64,25 @@ class TestWindowsAudit(unittest.TestCase):
             self.assertEqual(windows_audit.check_rdp_nla()["status"], "PASS")
         with mock.patch("windows_audit.run_powershell", return_value="1"):
             self.assertEqual(windows_audit.check_rdp_nla()["status"], "PASS")
+        for seq in (["Error: denied"], [""], ["unexpected"], ["0", "Error: nla"], ["0", "9"]):
+            with self.subTest(check="rdp_nla", seq=seq), \
+                 mock.patch("windows_audit.run_powershell", side_effect=seq):
+                self.assertEqual(windows_audit.check_rdp_nla()["status"], "UNKNOWN")
 
         with mock.patch("windows_audit.run_powershell", return_value="False"):
             self.assertEqual(windows_audit.check_defender()["status"], "FAIL")
         with mock.patch("windows_audit.run_powershell", return_value="True"):
             self.assertEqual(windows_audit.check_defender()["status"], "PASS")
-        with mock.patch("windows_audit.run_powershell", return_value=""):
-            self.assertEqual(windows_audit.check_defender()["status"], "UNKNOWN")
+        for bad_def in ("Error: True", "Error: False", "", "maybe"):
+            with self.subTest(check="defender", out=bad_def), \
+                 mock.patch("windows_audit.run_powershell", return_value=bad_def):
+                self.assertEqual(windows_audit.check_defender()["status"], "UNKNOWN")
 
     def test_check_firewall(self):
-        with mock.patch("windows_audit.run_powershell", return_value=""):
-            self.assertEqual(windows_audit.check_firewall()["status"], "UNKNOWN")
+        for bad_fw in ("", "Error: denied", "null", "true", "[]", "{}", "{bad"):
+            with self.subTest(check="firewall", out=bad_fw), \
+                 mock.patch("windows_audit.run_powershell", return_value=bad_fw):
+                self.assertEqual(windows_audit.check_firewall()["status"], "UNKNOWN")
 
         with mock.patch("windows_audit.run_powershell", return_value=json.dumps([{"Name": "Domain", "Enabled": True}, {"Name": "Public", "Enabled": False}])):
             self.assertEqual(windows_audit.check_firewall()["status"], "FAIL")
@@ -76,9 +92,6 @@ class TestWindowsAudit(unittest.TestCase):
 
         with mock.patch("windows_audit.run_powershell", return_value=json.dumps({"Name": "Public", "Enabled": False})):
             self.assertEqual(windows_audit.check_firewall()["status"], "FAIL")
-
-        with mock.patch("windows_audit.run_powershell", return_value="{bad"):
-            self.assertEqual(windows_audit.check_firewall()["status"], "UNKNOWN")
 
     def test_main_writes_in_temp_dir(self):
         with temp_cwd() as tmp, \

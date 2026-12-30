@@ -47,16 +47,20 @@ class TestBcastSimple(unittest.TestCase):
             self.assertEqual(bs.detect_iface(), "eth0")
 
     def test_get_all_interfaces_and_pick_interface(self):
-        # Windows branch parses JSON properly now that json is imported
-        win_json = json.dumps({"Name": "Ethernet0", "InterfaceDescription": "Intel NIC", "MacAddress": "00-11-22-33-44-55"})
+        # Windows branch parses JSON properly and passes interface name via NE_IFACE env
+        win_json = json.dumps({"Name": "Ethernet0'; calc", "InterfaceDescription": "Intel NIC", "MacAddress": "00-11-22-33-44-55"})
         with mock.patch("bcast_simple.platform.system", return_value="Windows"), \
              mock.patch("bcast_simple.subprocess.run", side_effect=[
                  FakeCompletedProcess(0, stdout=win_json),
                  FakeCompletedProcess(0, stdout="192.168.1.50\n"),
-             ]):
+             ]) as m_ps_run:
             ifaces = bs.get_all_interfaces()
             self.assertEqual(len(ifaces), 1)
             self.assertEqual(ifaces[0]["mac"], "00:11:22:33:44:55")
+            ps_call = m_ps_run.call_args_list[1]
+            self.assertIn("$env:NE_IFACE", " ".join(ps_call[0][0]))
+            self.assertEqual(ps_call[1]["env"]["NE_IFACE"], "Ethernet0'; calc")
+            self.assertIn("PATH", ps_call[1]["env"])
 
         ifconfig_out = "en0: flags=8863\n\tether aa:bb:cc:dd:ee:ff\n\tinet 192.168.1.50 netmask 0xffffff00\n"
         tcpdump_out = "1.en0 [Up, Running]\n2.lo0 [Loopback]\n"
@@ -114,10 +118,15 @@ class TestBcastSimple(unittest.TestCase):
             self.assertGreater(pps, bs.STORM_PPS)
             self.assertTrue(bs.storm_flag[0])
 
-        with mock.patch("bcast_simple.os.system"), \
+        with mock.patch("bcast_simple.os.system") as m_sys, \
              mock.patch("bcast_simple.get_mac_arp", return_value="00:00:0C:11:22:33"), \
              suppress_output():
-            bs.draw("en0", 10.0, pps)
+            with mock.patch("bcast_simple.os.name", "nt"):
+                bs.draw("en0", 10.0, pps)
+                m_sys.assert_called_with("cls")
+            with mock.patch("bcast_simple.os.name", "posix"):
+                bs.draw("en0", 10.0, pps)
+                m_sys.assert_called_with("clear")
             bs.summary("en0", 990.0)
 
     def test_main(self):

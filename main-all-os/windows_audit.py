@@ -102,38 +102,56 @@ def check_windows_version():
 def check_smbv1():
     """ตรวจสอบการเปิดใช้งาน SMBv1 (โปรโตคอลเก่าที่มีช่องโหว่ร้ายแรง)"""
     ps_cmd = "(Get-SmbServerConfiguration).EnableSMB1Protocol"
-    output = run_powershell(ps_cmd)
-    if "True" in output:
+    output = run_powershell(ps_cmd).strip()
+    if not output or output.startswith("Error:"):
+        return {
+            "status": "UNKNOWN",
+            "severity": "MEDIUM",
+            "detail": f"ไม่สามารถตรวจสอบ SMBv1 ได้ ({output or 'ไม่มีผลลัพธ์'})",
+            "recommendation": "ตรวจสอบสิทธิ์ Administrator และสถานะบริการ SMB"
+        }
+    val = output.lower()
+    if val == "true":
         return {
             "status": "FAIL",
             "severity": "CRITICAL",
             "detail": "SMBv1 เปิดใช้งานอยู่ (เสี่ยงต่อ Ransomware และ EternalBlue)",
             "recommendation": "ปิด SMBv1 โดยใช้คำสั่ง: Set-SmbServerConfiguration -EnableSMB1Protocol $false -Force"
         }
+    if val == "false":
+        return {
+            "status": "PASS",
+            "severity": "INFO",
+            "detail": "SMBv1 ถูกปิดใช้งานแล้ว (ปลอดภัย)",
+            "recommendation": "ไม่ต้องดำเนินการใดๆ"
+        }
     return {
-        "status": "PASS",
-        "severity": "INFO",
-        "detail": "SMBv1 ถูกปิดใช้งานแล้ว (ปลอดภัย)",
-        "recommendation": "ไม่ต้องดำเนินการใดๆ"
+        "status": "UNKNOWN",
+        "severity": "MEDIUM",
+        "detail": f"ไม่สามารถระบุสถานะ SMBv1 ได้ ({output})",
+        "recommendation": "ตรวจสอบสถานะ SMBv1 ด้วยตนเอง"
     }
 
 
 def check_firewall():
     """ตรวจสอบสถานะ Windows Firewall ทุก Profile"""
     ps_cmd = "Get-NetFirewallProfile | Select-Object Name, Enabled | ConvertTo-Json"
-    output = run_powershell(ps_cmd)
+    output = run_powershell(ps_cmd).strip()
 
-    if "Error" in output or not output:
+    if not output or output.startswith("Error:") or "Error" in output:
         return {"status": "UNKNOWN", "severity": "MEDIUM", "detail": "ไม่สามารถตรวจสอบ Firewall ได้",
                 "recommendation": "ตรวจสอบสิทธิ์ Administrator"}
 
     try:
         profiles = json.loads(output)
+        if not isinstance(profiles, (list, dict)) or not profiles:
+            return {"status": "UNKNOWN", "severity": "MEDIUM",
+                    "detail": "รูปแบบข้อมูล Firewall ไม่ถูกต้อง", "recommendation": "ตรวจสอบด้วยตนเอง"}
         disabled_profiles = []
         if isinstance(profiles, list):
             for p in profiles:
-                if not p.get("Enabled"):
-                    disabled_profiles.append(p.get("Name"))
+                if not isinstance(p, dict) or not p.get("Enabled"):
+                    disabled_profiles.append(p.get("Name") if isinstance(p, dict) else str(p))
         elif isinstance(profiles, dict):
             if not profiles.get("Enabled"):
                 disabled_profiles.append(profiles.get("Name"))
@@ -159,63 +177,113 @@ def check_firewall():
 def check_uac():
     """ตรวจสอบการตั้งค่า User Account Control (UAC)"""
     ps_cmd = "(Get-ItemProperty HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System).EnableLUA"
-    output = run_powershell(ps_cmd)
-    if "0" in output:
+    output = run_powershell(ps_cmd).strip()
+    if not output or output.startswith("Error:"):
+        return {
+            "status": "UNKNOWN",
+            "severity": "MEDIUM",
+            "detail": f"ไม่สามารถตรวจสอบ UAC ได้ ({output or 'ไม่มีผลลัพธ์'})",
+            "recommendation": "ตรวจสอบสิทธิ์ Administrator และค่า Registry EnableLUA"
+        }
+    if output == "0":
         return {
             "status": "FAIL",
             "severity": "HIGH",
             "detail": "UAC (User Account Control) ถูกปิดใช้งาน",
             "recommendation": "เปิดใช้งาน UAC เพื่อป้องกันโปรแกรมแปลกปลอมรันด้วยสิทธิ์ Admin"
         }
+    if output == "1":
+        return {
+            "status": "PASS",
+            "severity": "INFO",
+            "detail": "UAC เปิดใช้งานอยู่",
+            "recommendation": "ไม่ต้องดำเนินการใดๆ"
+        }
     return {
-        "status": "PASS",
-        "severity": "INFO",
-        "detail": "UAC เปิดใช้งานอยู่",
-        "recommendation": "ไม่ต้องดำเนินการใดๆ"
+        "status": "UNKNOWN",
+        "severity": "MEDIUM",
+        "detail": f"ไม่สามารถระบุสถานะ UAC ได้ ({output})",
+        "recommendation": "ตรวจสอบค่า Registry EnableLUA ด้วยตนเอง"
     }
 
 
 def check_rdp_nla():
     """ตรวจสอบการตั้งค่า Remote Desktop Network Level Authentication (NLA)"""
     ps_cmd_rdp = "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server').fDenyTSConnections"
-    output_rdp = run_powershell(ps_cmd_rdp)
+    output_rdp = run_powershell(ps_cmd_rdp).strip()
+    if not output_rdp or output_rdp.startswith("Error:"):
+        return {
+            "status": "UNKNOWN",
+            "severity": "MEDIUM",
+            "detail": f"ไม่สามารถตรวจสอบ RDP ได้ ({output_rdp or 'ไม่มีผลลัพธ์'})",
+            "recommendation": "ตรวจสอบสิทธิ์ Administrator และค่า Registry ของ Terminal Server"
+        }
 
-    if "0" in output_rdp:  # RDP เปิดอยู่
+    if output_rdp == "0":  # RDP เปิดอยู่
         ps_cmd_nla = "(Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server\\WinStations\\RDP-Tcp').UserAuthentication"
-        output_nla = run_powershell(ps_cmd_nla)
-        if "1" not in output_nla:
+        output_nla = run_powershell(ps_cmd_nla).strip()
+        if not output_nla or output_nla.startswith("Error:"):
+            return {
+                "status": "UNKNOWN",
+                "severity": "MEDIUM",
+                "detail": f"RDP เปิดอยู่ แต่ไม่สามารถตรวจสอบ NLA ได้ ({output_nla or 'ไม่มีผลลัพธ์'})",
+                "recommendation": "ตรวจสอบการตั้งค่า NLA (UserAuthentication) ด้วยตนเอง"
+            }
+        if output_nla == "0":
             return {
                 "status": "FAIL",
                 "severity": "HIGH",
                 "detail": "RDP เปิดอยู่แต่ไม่ได้เปิดใช้ NLA (Network Level Authentication)",
                 "recommendation": "เปิดใช้งาน NLA สำหรับ RDP เพื่อบังคับยืนยันตัวตนก่อนเชื่อมต่อ"
             }
+        if output_nla == "1":
+            return {
+                "status": "PASS",
+                "severity": "INFO",
+                "detail": "RDP เปิดใช้งานพร้อม NLA อย่างปลอดภัย",
+                "recommendation": "ไม่ต้องดำเนินการใดๆ"
+            }
+        return {
+            "status": "UNKNOWN",
+            "severity": "MEDIUM",
+            "detail": f"RDP เปิดอยู่ แต่ค่า NLA ไม่ชัดเจน ({output_nla})",
+            "recommendation": "ตรวจสอบการตั้งค่า NLA สำหรับ RDP"
+        }
+    if output_rdp == "1":
         return {
             "status": "PASS",
             "severity": "INFO",
-            "detail": "RDP เปิดใช้งานพร้อม NLA อย่างปลอดภัย",
+            "detail": "RDP (Remote Desktop) ถูกปิดใช้งานอยู่",
             "recommendation": "ไม่ต้องดำเนินการใดๆ"
         }
     return {
-        "status": "PASS",
-        "severity": "INFO",
-        "detail": "RDP (Remote Desktop) ถูกปิดใช้งานอยู่",
-        "recommendation": "ไม่ต้องดำเนินการใดๆ"
+        "status": "UNKNOWN",
+        "severity": "MEDIUM",
+        "detail": f"ไม่สามารถระบุสถานะ RDP ได้ ({output_rdp})",
+        "recommendation": "ตรวจสอบการตั้งค่า fDenyTSConnections ด้วยตนเอง"
     }
 
 
 def check_defender():
     """ตรวจสอบสถานะ Windows Defender Real-time Protection"""
     ps_cmd = "(Get-MpComputerStatus).RealTimeProtectionEnabled"
-    output = run_powershell(ps_cmd)
-    if "False" in output:
+    output = run_powershell(ps_cmd).strip()
+    if not output or output.startswith("Error:"):
+        return {
+            "status": "UNKNOWN",
+            "severity": "MEDIUM",
+            "detail": f"ใช้อิสระกับ Third-party Antivirus หรือไม่สามารถดึงข้อมูลได้ ({output or 'ไม่มีผลลัพธ์'})",
+            "recommendation": "ตรวจสอบโปรแกรม Antivirus หลักในเครื่อง"
+        }
+    val = output.lower()
+    if val == "false":
         return {
             "status": "FAIL",
             "severity": "HIGH",
             "detail": "Windows Defender Real-time Protection ถูกปิดอยู่",
             "recommendation": "เปิดใช้งาน Real-time Protection ใน Windows Security"
         }
-    elif "True" in output:
+    if val == "true":
         return {
             "status": "PASS",
             "severity": "INFO",
@@ -225,7 +293,7 @@ def check_defender():
     return {
         "status": "UNKNOWN",
         "severity": "MEDIUM",
-        "detail": "ใช้อิสระกับ Third-party Antivirus หรือไม่สามารถดึงข้อมูลได้",
+        "detail": f"ใช้อิสระกับ Third-party Antivirus หรือไม่สามารถระบุสถานะได้ ({output})",
         "recommendation": "ตรวจสอบโปรแกรม Antivirus หลักในเครื่อง"
     }
 

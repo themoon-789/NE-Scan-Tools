@@ -56,7 +56,11 @@ CORE_ROOT_MODULES = [
 
 IGNORE_NAMES = (
     "__pycache__", "*.pyc", ".DS_Store",
-    "credential.json", "*.pem", "*.log",
+    "credential.json", "remoteServer.json", "devices_ip.txt",
+    "deploy_commands.txt", "oui_cache.json", "monitor_baseline.json",
+    "gui_launch.log", "gui_server.state",
+    "*.pem", "*.key", "*.p12", "*.pfx",
+    "*.log", "*.csv", "*.state", "*.tmp", "*.bak",
     "logs", "session-logs", "baseline",
 )
 

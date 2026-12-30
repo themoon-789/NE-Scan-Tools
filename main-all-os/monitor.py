@@ -11,7 +11,7 @@ Usage:
     python3 monitor.py -n 192.168.1.0/24 -i 30
 """
 
-from ne_paths import out_path, find_inputs
+from ne_paths import DATA_DIR, out_path, find_inputs
 from mac_ip_db import lookup_vendor
 import socket
 import sys
@@ -214,16 +214,46 @@ def scan_network(subnet_str, max_workers=150):
     return online
 
 
+def _resolve_baseline_path(filename="monitor_baseline.json"):
+    """ใช้ DATA_DIR เมื่อใช้ชื่อไฟล์เริ่มต้นเพื่อเลี่ยงการเขียนลง cwd ที่อาจเป็น read-only"""
+    if filename == "monitor_baseline.json":
+        os.makedirs(DATA_DIR, exist_ok=True)
+        return os.path.join(DATA_DIR, "monitor_baseline.json")
+    return filename
+
+
+def _detect_local_ip():
+    """หา Local IP ของเครื่อง (ใช้ gethostbyname ก่อน แล้ว fallback เป็น UDP getsockname)"""
+    try:
+        hostname = socket.gethostname()
+        ip = socket.gethostbyname(hostname)
+        if ip and not ip.startswith("127."):
+            return ip
+    except Exception:
+        pass
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+            if ip:
+                return ip
+    except Exception:
+        pass
+    return None
+
+
 def save_baseline(baseline, filename="monitor_baseline.json"):
     """บันทึก baseline"""
-    with open(filename, 'w', encoding='utf-8') as f:
+    path = _resolve_baseline_path(filename)
+    with open(path, 'w', encoding='utf-8') as f:
         json.dump(baseline, f, indent=2, ensure_ascii=False)
 
 
 def load_baseline(filename="monitor_baseline.json"):
     """โหลด baseline"""
-    if os.path.exists(filename):
-        with open(filename, 'r', encoding='utf-8') as f:
+    path = _resolve_baseline_path(filename)
+    if os.path.exists(path):
+        with open(path, 'r', encoding='utf-8') as f:
             return json.load(f)
     return {}
 
@@ -247,6 +277,7 @@ def print_device_info(ip, info, label="", color=Colors.GREEN):
 
 def run_monitor(subnet, interval=60, baseline_file="monitor_baseline.json"):
     """เริ่มการเฝ้าระวังแบบ Real-time"""
+    baseline_file = _resolve_baseline_path(baseline_file)
     print(f"\n  {Colors.BOLD}🎯 Monitoring Subnet: {Colors.CYAN}{subnet}{Colors.RESET}")
     print(f"  {Colors.BOLD}⏱️  Scan Interval: {Colors.CYAN}{interval}s{Colors.RESET}")
     print(f"  {Colors.DIM}กด Ctrl+C เพื่อหยุด{Colors.RESET}\n")
@@ -364,16 +395,15 @@ def main():
         subnet = args.network
     else:
         # Auto detect subnet
-        try:
-            hostname = socket.gethostname()
-            local_ip = socket.gethostbyname(hostname)
+        local_ip = _detect_local_ip()
+        if local_ip and len(local_ip.split('.')) == 4 and not local_ip.startswith("127."):
             parts = local_ip.split('.')
             default_subnet = f"{parts[0]}.{parts[1]}.{parts[2]}.0/24"
-        except Exception:
+        else:
             default_subnet = "192.168.1.0/24"
 
         print(f"\n  {Colors.BOLD}📡 ใส่ Subnet ที่ต้องการเฝ้าระวัง:{Colors.RESET}")
-        print(f"  {Colors.DIM}  เครื่องนี้: {local_ip if 'local_ip' in dir() else '-'} → Subnet: {default_subnet}{Colors.RESET}")
+        print(f"  {Colors.DIM}  เครื่องนี้: {local_ip or '-'} → Subnet: {default_subnet}{Colors.RESET}")
         subnet = input(f"  {Colors.BOLD}Subnet [{default_subnet}]: {Colors.RESET}").strip()
         if not subnet:
             subnet = default_subnet

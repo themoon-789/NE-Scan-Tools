@@ -4,6 +4,7 @@
 # ----- Module imports ----- #
 #import os
 from os import path, system, sys
+import getpass
 import threading
 import re
 from time import sleep
@@ -84,13 +85,18 @@ def execute_upload(index, ip, remote_conn, hostname, pid, image_file, image_type
                 _, free, _ = shareCommon.get_storage_info(ip, remote_conn, hostname, storage_name)
                 
                 if isinstance(free, list):
-                    free_space = free[0]
+                    free_space = free[0] if free else "-"
                 else:
                     free_space = free
 
-                image_size = round(int(image_size) / 1_000_000, 2)
-                free_space = float(free_space.replace("MB", ""))
-                if free_space > image_size:
+                try:
+                    image_size_mb = round(int(image_size) / 1_000_000, 2)
+                    free_space_val = float(str(free_space).replace("MB", "").strip())
+                except (TypeError, ValueError):
+                    update_table(index, ip, hostname, pid, "🚫 Error checking free space.", storage_name, task_status)
+                    return
+
+                if free_space_val > image_size_mb:
                     update_table(index, ip, hostname, pid, image_file, storage_name, "Uploading...")
                     upload_status, error = shareCommon.process_upload(ip, hostname, remote_conn, image_file, storage_name, ftpvrf)
                     if upload_status:
@@ -292,7 +298,8 @@ def upload(task=None):
         shareCommon.ftp_user = ftp_user_input if ftp_user_input else shareCommon.ftp_user
 
         # Prompt for FTP password
-        ftppass_input = input(f"FTP Password [{shareCommon.ftp_pass}]: ").strip()
+        masked_hint = "****" if shareCommon.ftp_pass else ""
+        ftppass_input = getpass.getpass(f"FTP Password [{masked_hint}]: ").strip()
         shareCommon.ftp_pass = ftppass_input if ftppass_input else shareCommon.ftp_pass
             
         # Prompt for FTP Filename
@@ -323,7 +330,8 @@ def upload(task=None):
         shareCommon.rprint([("-----------------------------------------", "italic dim")], newline=True)
         shareCommon.rprint([("FTP Server     :", "italic dim"), (shareCommon.ftp_server, "italic dim")], newline=True)
         shareCommon.rprint([("FTP Username   :", "italic dim"), (shareCommon.ftp_user, "italic dim")], newline=True)
-        shareCommon.rprint([("FTP Password   :", "italic dim"), (shareCommon.ftp_pass, "italic dim")], newline=True)
+        masked_pass = "****" if shareCommon.ftp_pass else "-"
+        shareCommon.rprint([("FTP Password   :", "italic dim"), (masked_pass, "italic dim")], newline=True)
         if task == "Upload file":
             shareCommon.rprint([("Image Filename :", "italic dim"), (image_file, "italic dim")], newline=True)
         shareCommon.rprint([("VRF or VPN     :", "italic dim"), (ftpvrf, "italic dim")], newline=True)

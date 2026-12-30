@@ -2,6 +2,7 @@
 
 import logging
 import os
+import stat
 import sys
 import threading
 import unittest
@@ -105,6 +106,10 @@ class TestSiraspacesSCPServer(unittest.TestCase):
             self.assertIn("pip install -r extras/siraspaces/requirements.txt", str(cm.exception))
 
         # Present fake paramiko -> _ensure_paramiko_bases binds bases cleanly
+        # Ensure start_scp_server.bat resolves its own directory
+        bat_path = Path(__file__).resolve().parents[1] / "extras" / "siraspaces" / "start_scp_server.bat"
+        self.assertIn('cd /d "%~dp0"', bat_path.read_text(encoding="utf-8"))
+
         fake_pkg = make_fake_paramiko()
         self.scp_mod.paramiko = None
         with mock.patch.dict(sys.modules, {"paramiko": fake_pkg}):
@@ -160,11 +165,21 @@ class TestSiraspacesSCPServer(unittest.TestCase):
             self.assertIn(b"C0", bytes(ch_send.sent))
             self.assertIn(b"IOS-IMAGE-DATA", bytes(ch_send.sent))
 
-            # _receive_file via handle_exec("scp -t /") with T line + C line
-            ch_recv = FakeSCPChannel(incoming_chunks=[b"T1700000000 0 1700000000 0\nC0644 5 hello.txt\nworld\0"])
+            # _receive_file via handle_exec("scp -t /") with T line + C0777 (masked to 0o644)
+            ch_recv = FakeSCPChannel(incoming_chunks=[b"T1700000000 0 1700000000 0\nC0777 5 hello.txt\nworld\0"])
             handler.handle_exec(ch_recv, "scp -t /")
             self.assertEqual(ch_recv.exit_status, 0)
             self.assertEqual((root / "hello.txt").read_bytes(), b"world")
+            if os.name == "posix":
+                self.assertEqual(stat.S_IMODE((root / "hello.txt").stat().st_mode), 0o644)
+
+            # Reject negative size, oversized size, and unsafe filenames in C-line
+            small_handler = self.scp_mod.SCPHandler(str(root), max_file_size=4)
+            for bad_c_line in ("C0644 -1 a.txt\n", "C0644 10 big.txt\n", "C0644 1 ..\n", "C0644 1 sub/a.txt\n"):
+                with self.subTest(bad_c_line=bad_c_line):
+                    ch_bad = FakeSCPChannel(incoming_chunks=[bad_c_line.encode()])
+                    small_handler.handle_exec(ch_bad, "scp -t /")
+                    self.assertEqual(ch_bad.exit_status, 1)
 
             # Error paths: invalid command, unsupported op, missing file, bad ack, EOF
             ch_bad_cmd = FakeSCPChannel()
@@ -192,6 +207,10 @@ class TestSiraspacesSCPServer(unittest.TestCase):
                 handler._read_line(ch_eof)
 
     def test_sftp_server_and_ssh_server_with_fake_paramiko(self):
+        # Ensure start_scp_server.bat resolves its own directory
+        bat_path = Path(__file__).resolve().parents[1] / "extras" / "siraspaces" / "start_scp_server.bat"
+        self.assertIn('cd /d "%~dp0"', bat_path.read_text(encoding="utf-8"))
+
         fake_pkg = make_fake_paramiko()
         self.scp_mod.paramiko = fake_pkg
         self.scp_mod._ensure_paramiko_bases()
@@ -213,14 +232,42 @@ class TestSiraspacesSCPServer(unittest.TestCase):
             h_read = sftp.open("/cfg.txt", os.O_RDONLY, None)
             h_read.readfile.close()
             h_write = sftp.open("/new.txt", os.O_WRONLY, None)
+            h_write.writefile.write(b"abc123")
             h_write.writefile.close()
+            # os.O_WRONLY without os.O_TRUNC must NOT truncate existing file bytes
+            h_overwrite = sftp.open("/new.txt", os.O_WRONLY, None)
+            h_overwrite.writefile.write(b"XY")
+            h_overwrite.writefile.close()
+            self.assertEqual((root / "new.txt").read_bytes(), b"XYc123")
+            # os.O_WRONLY | os.O_TRUNC truncates existing file bytes
+            h_trunc = sftp.open("/new.txt", os.O_WRONLY | os.O_TRUNC, None)
+            h_trunc.writefile.write(b"abc")
+            h_trunc.writefile.close()
+            self.assertEqual((root / "new.txt").read_bytes(), b"abc")
+            # O_APPEND must append rather than truncate (QA-14)
+            h_app = sftp.open("/new.txt", os.O_WRONLY | os.O_APPEND, None)
+            h_app.writefile.write(b"def")
+            h_app.writefile.close()
+            self.assertEqual((root / "new.txt").read_bytes(), b"abcdef")
+            h_app_rw = sftp.open("/new.txt", os.O_RDWR | os.O_APPEND, None)
+            h_app_rw.writefile.write(b"ghi")
+            h_app_rw.writefile.close()
+            self.assertEqual((root / "new.txt").read_bytes(), b"abcdefghi")
             self.assertEqual(sftp.open("/../../escape", os.O_RDONLY, None), fake_pkg.SFTP_PERMISSION_DENIED)
+            self.assertIsNone(sftp._realpath("foo\x00bar"))
+            self.assertEqual(sftp.open("foo\x00bar", os.O_RDONLY, None), fake_pkg.SFTP_PERMISSION_DENIED)
+
+            # SEC-01: PASSWORD is non-empty random/env (never hardcoded 'cisco123') & empty creds fail
+            self.assertTrue(bool(self.scp_mod.PASSWORD))
+            self.assertNotEqual(self.scp_mod.PASSWORD, "cisco123")
 
             ssh = self.scp_mod.CiscoSSHServer()
             self.assertEqual(ssh.check_channel_request("session", 0), fake_pkg.OPEN_SUCCEEDED)
             self.assertEqual(ssh.check_channel_request("direct-tcpip", 0), fake_pkg.OPEN_FAILED_ADMINISTRATIVELY_PROHIBITED)
             self.assertEqual(ssh.check_auth_password(self.scp_mod.USERNAME, self.scp_mod.PASSWORD), fake_pkg.AUTH_SUCCESSFUL)
             self.assertEqual(ssh.check_auth_password("bad", "wrong"), fake_pkg.AUTH_FAILED)
+            self.assertEqual(ssh.check_auth_password("", self.scp_mod.PASSWORD), fake_pkg.AUTH_FAILED)
+            self.assertEqual(ssh.check_auth_password(self.scp_mod.USERNAME, ""), fake_pkg.AUTH_FAILED)
             self.assertEqual(ssh.get_allowed_auths("cisco"), "password")
 
             ch_sub = FakeSCPChannel()
@@ -241,6 +288,10 @@ class TestSiraspacesSCPServer(unittest.TestCase):
             self.assertEqual(ch_scp.exit_status, 0)
 
     def test_host_key_handle_client_parse_args_and_main(self):
+        # Ensure start_scp_server.bat resolves its own directory
+        bat_path = Path(__file__).resolve().parents[1] / "extras" / "siraspaces" / "start_scp_server.bat"
+        self.assertIn('cd /d "%~dp0"', bat_path.read_text(encoding="utf-8"))
+
         fake_pkg = make_fake_paramiko()
         self.scp_mod.paramiko = fake_pkg
 
@@ -249,6 +300,8 @@ class TestSiraspacesSCPServer(unittest.TestCase):
                 key_path = tmp / "host.pem"
                 key = self.scp_mod.load_or_create_host_key(str(key_path))
                 self.assertTrue(key_path.exists())
+                if os.name == "posix":
+                    self.assertEqual(stat.S_IMODE(key_path.stat().st_mode), 0o600)
                 # Reload valid key
                 self.scp_mod.load_or_create_host_key(str(key_path))
                 # Regenerate invalid key
@@ -284,7 +337,13 @@ class TestSiraspacesSCPServer(unittest.TestCase):
                     self.assertEqual(cm.exception.code, 1)
                     self.assertIn("--port 2222", out.getvalue())
 
-                # main: happy path accepting one client then KeyboardInterrupt
+                # Empty password rejected in main()
+                with suppress_output():
+                    with self.assertRaises(SystemExit) as cm:
+                        self.scp_mod.main(["--password", "", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
+                    self.assertEqual(cm.exception.code, 1)
+
+                # main: happy path accepting one client then KeyboardInterrupt; explicit --password masked in banner
                 (tmp / "sample.bin").write_bytes(b"123")
                 srv_sock = FakeSocket()
                 cli_sock = FakeSocket()
@@ -299,9 +358,12 @@ class TestSiraspacesSCPServer(unittest.TestCase):
                 with mock.patch.object(self.scp_mod.socket, "socket", return_value=srv_sock), \
                      mock.patch.object(self.scp_mod.time, "sleep"), \
                      mock.patch.object(self.scp_mod, "handle_client", side_effect=wrapped_handle), \
-                     suppress_output():
-                    self.scp_mod.main(["--port", "2222", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
+                     suppress_output() as (out, _):
+                    self.scp_mod.main(["--port", "2222", "--password", "ConfiguredSecret!", "--root", str(tmp), "--key", str(key_path), "--log", str(tmp / "l.log")])
                     self.assertTrue(done_evt.wait(timeout=2.0))
+                    banner_txt = out.getvalue()
+                    self.assertNotIn("ConfiguredSecret!", banner_txt)
+                    self.assertIn("********", banner_txt)
             finally:
                 self._close_added_handlers()
 

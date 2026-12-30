@@ -43,6 +43,12 @@ class TestNePaths(unittest.TestCase):
             found = ne_paths.find_inputs("*.json", "*.csv")
             self.assertEqual(sorted(os.path.basename(f) for f in found), ["a.json", "b.csv"])
 
+            # Cross-drive relpath ValueError falls back gracefully to realpath
+            with mock.patch("ne_paths.os.path.relpath", side_effect=ValueError("path is on mount 'D:'")):
+                found_cross = ne_paths.find_inputs("*.json", "*.csv")
+                self.assertEqual(sorted(os.path.basename(f) for f in found_cross), ["a.json", "b.csv"])
+                self.assertTrue(all(os.path.isabs(f) for f in found_cross))
+
 
 if __name__ == "__main__":
     unittest.main()

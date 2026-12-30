@@ -67,13 +67,37 @@ class TestNetworkMapper(unittest.TestCase):
             self.assertEqual(pub["ip"], "1.2.3.4")
             self.assertEqual(pub["source"], "ipinfo.io")
 
-        # ip-api fallback -> ipify fallback -> opendns fallback -> offline
+        # HTTPS-only by default (allow_http=False skips ip-api.com -> goes straight to https://api.ipify.org)
         ipapi_payload = json.dumps({"status": "success", "query": "5.6.7.8", "isp": "TestISP", "city": "BKK", "country": "TH"}).encode()
-        with mock.patch("network_mapper.urllib.request.urlopen", side_effect=[OSError("1"), FakeHTTPResponse(200, body=ipapi_payload)]):
-            self.assertEqual(nm.get_public_ip_info()["source"], "ip-api.com")
+        seen_urls = []
 
-        with mock.patch("network_mapper.urllib.request.urlopen", side_effect=[OSError("1"), OSError("2"), FakeHTTPResponse(200, body=b"9.9.9.9")]):
-            self.assertEqual(nm.get_public_ip_info()["source"], "ipify.org")
+        def fake_urlopen_https_only(req, timeout=None):
+            seen_urls.append(req.full_url)
+            if "ipify.org" in req.full_url:
+                return FakeHTTPResponse(200, body=b"9.9.9.9")
+            raise OSError("fail")
+
+        with mock.patch("network_mapper.urllib.request.urlopen", side_effect=fake_urlopen_https_only):
+            pub_default = nm.get_public_ip_info()
+            self.assertEqual(pub_default["source"], "ipify.org")
+            self.assertEqual(pub_default["ip"], "9.9.9.9")
+        self.assertTrue(all(u.startswith("https://") for u in seen_urls), msg=f"Unexpected HTTP URL: {seen_urls}")
+        self.assertFalse(any("ip-api.com" in u for u in seen_urls))
+
+        # Opt-in allow_http=True -> ip-api.com fallback works
+        seen_http_urls = []
+
+        def fake_urlopen_allow_http(req, timeout=None):
+            seen_http_urls.append(req.full_url)
+            if "ip-api.com" in req.full_url:
+                return FakeHTTPResponse(200, body=ipapi_payload)
+            raise OSError("1")
+
+        with mock.patch("network_mapper.urllib.request.urlopen", side_effect=fake_urlopen_allow_http):
+            pub_http = nm.get_public_ip_info(allow_http=True)
+            self.assertEqual(pub_http["source"], "ip-api.com")
+            self.assertEqual(pub_http["ip"], "5.6.7.8")
+        self.assertTrue(any(u.startswith("http://ip-api.com") for u in seen_http_urls))
 
         with mock.patch("network_mapper.urllib.request.urlopen", side_effect=OSError("offline")), \
              mock.patch("network_mapper.platform.system", return_value="Darwin"), \
@@ -100,15 +124,19 @@ class TestNetworkMapper(unittest.TestCase):
             info = nm.get_local_network_info(detect_public_ip=False)
             self.assertEqual(info["gateway_ip"], "10.0.0.1")
 
-        win_gw = json.dumps({"NextHop": "172.16.0.1", "InterfaceAlias": "Ethernet"})
+        win_gw = json.dumps({"NextHop": "172.16.0.1", "InterfaceAlias": "Ethernet' ; calc"})
         with mock.patch("network_mapper._get_local_ip", return_value="172.16.0.10"), \
              mock.patch("network_mapper.platform.system", return_value="Windows"), \
              mock.patch("network_mapper.subprocess.run", side_effect=[
                  FakeCompletedProcess(0, stdout=win_gw),
                  FakeCompletedProcess(0, stdout="AA-BB-CC-DD-EE-FF\n"),
-             ]):
+             ]) as m_win_run:
             info = nm.get_local_network_info(detect_public_ip=False)
             self.assertEqual(info["gateway_ip"], "172.16.0.1")
+            ps_call = m_win_run.call_args_list[1]
+            self.assertIn("$env:NE_IFACE", " ".join(ps_call[0][0]))
+            self.assertEqual(ps_call[1]["env"]["NE_IFACE"], "Ethernet' ; calc")
+            self.assertIn("PATH", ps_call[1]["env"])
 
         # trace_upstream_hops
         tr_out = " 1  192.168.1.1  1.23 ms\n 2  10.10.0.1  8.50 ms\n"

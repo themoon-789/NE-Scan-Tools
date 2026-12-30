@@ -181,8 +181,12 @@ def get_all_interfaces():
                     if mac and mac != "-":
                         mac = mac.replace("-", ":").upper()
 
-                    ip_ps = f"(Get-NetIPAddress -InterfaceAlias '{name}' -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress"
-                    ip_out = subprocess.run(["powershell", "-NoProfile", "-Command", ip_ps], capture_output=True, text=True, timeout=3).stdout.strip()
+                    ip_ps = "(Get-NetIPAddress -InterfaceAlias $env:NE_IFACE -AddressFamily IPv4 -ErrorAction SilentlyContinue).IPAddress"
+                    ip_out = subprocess.run(
+                        ["powershell", "-NoProfile", "-Command", ip_ps],
+                        capture_output=True, text=True, timeout=3,
+                        env={**os.environ, "NE_IFACE": str(name)},
+                    ).stdout.strip()
                     ip_val = ip_out.splitlines()[0] if ip_out else "-"
 
                     ifaces.append({
@@ -431,7 +435,7 @@ def bar(val, max_val, w=10, color=C["C"]):
 
 
 def draw(iface, elapsed, total_pps):
-    os.system("clear")
+    os.system('cls' if os.name == 'nt' else 'clear')
 
     total = total_pkts[0]
     bcast = bcast_pkts[0]

@@ -113,6 +113,32 @@ class TestReportGenerator(unittest.TestCase):
         with temp_cwd(), mock.patch.object(sys, "argv", ["report_generator.py"]), suppress_output():
             rg.main()
 
+    def test_xss_escaping_csp_and_offline_template(self):
+        payload = '<script>alert("xss")</script>'
+        self.assertEqual(rg._esc(payload), "&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;")
+        self.assertIn("Content-Security-Policy", rg.HTML_TEMPLATE)
+        self.assertNotIn("fonts.googleapis.com", rg.HTML_TEMPLATE)
+
+        with temp_cwd() as tmp, suppress_output():
+            for name, content in (
+                ("net_xss.json", [{"ip": payload, "mac": payload, "hostname": payload, "vendor": payload, "device_type": payload, "os": payload}]),
+                ("port_xss.json", {"targets": {payload: [{"port": 80, "proto": "TCP", "state": "OPEN", "service": payload, "banner": payload}]}}),
+                ("vuln_xss.json", {"target": payload, "findings": [{"severity": "HIGH", "module": payload, "title": payload, "description": payload, "recommendation": payload}]}),
+                ("topo_xss.json", {"type": "topology", "nodes": [{"ip": payload, "mac": payload, "role_label": payload, "vendor": payload, "hostname": payload, "os": payload, "open_ports": []}], "edges": [], "summary": {"subnet_count": payload}}),
+                ("raw_xss.json", {"raw": payload}),
+            ):
+                with self.subTest(case=name):
+                    src = tmp / name
+                    out_html = tmp / f"{name}.html"
+                    src.write_text(json.dumps(content), encoding="utf-8")
+                    with mock.patch.dict(sys.modules, {"network_mapper": None}):
+                        rg.generate_html_report(str(src), str(out_html))
+                    rendered = out_html.read_text(encoding="utf-8")
+                    self.assertNotIn(payload, rendered)
+                    self.assertIn("&lt;script&gt;", rendered)
+                    self.assertIn("Content-Security-Policy", rendered)
+                    self.assertNotIn("fonts.googleapis.com", rendered)
+
 
 if __name__ == "__main__":
     unittest.main()

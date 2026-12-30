@@ -7,8 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  id-token: write
+  contents: read
 
 env:
   PYTHONUTF8: "1"
@@ -159,6 +158,8 @@ jobs:
     needs: [build-dist, build-macos-dmg, build-windows-exe]
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
     steps:
       - name: Download Python dist artifacts
         uses: actions/download-artifact@v8
@@ -253,6 +254,8 @@ jobs:
     runs-on: ubuntu-latest
     if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-beta.') && vars.ENABLE_PYPI_PUBLISH == 'true'
     environment: pypi
+    permissions:
+      id-token: write
     steps:
       - name: Download Python dist artifacts
         uses: actions/download-artifact@v8

@@ -48,6 +48,10 @@ class TestPortScanner(unittest.TestCase):
         self.assertEqual(ps.parse_targets("192.168.1.1-3"), ["192.168.1.1", "192.168.1.2", "192.168.1.3"])
         self.assertEqual(ps.parse_targets("192.168.1.0/30"), ["192.168.1.1", "192.168.1.2"])
         self.assertEqual(ps.parse_targets("10.0.0.1,bad-range"), ["10.0.0.1", "bad-range"])
+        with suppress_output():
+            for bad_tgt in ("999.999.1.1-5", "192.168.1.10-5", "999.1.1.1"):
+                with self.subTest(bad_tgt=bad_tgt):
+                    self.assertEqual(ps.parse_targets(bad_tgt), [])
 
         self.assertEqual(ps.get_preset_ports("web"), ps.WEB_PORTS)
         self.assertEqual(ps.get_preset_ports("unknown"), ps.QUICK_PORTS)
@@ -84,12 +88,20 @@ class TestPortScanner(unittest.TestCase):
             self.assertTrue(len(ures) > 0)
 
     def test_export_menu_cli_and_interactive(self):
-        sample = [{"port": 80, "state": "OPEN", "service": "HTTP", "banner": 'Apache "2.4"'}]
+        sample = [{"port": 80, "state": "OPEN", "service": "+HTTP", "banner": '=HYPERLINK("http://evil")'}]
         with temp_cwd() as tmp, suppress_output():
             ps.export_results("192.168.1.1", sample, str(tmp / "p.json"))
             ps.export_results("192.168.1.1", sample, str(tmp / "p"))
             self.assertTrue((tmp / "p.json").exists())
-            self.assertTrue((tmp / "p.csv").exists())
+            csv_txt = (tmp / "p.csv").read_text(encoding="utf-8")
+            self.assertIn("'+HTTP", csv_txt)
+            self.assertIn("'=HYPERLINK", csv_txt)
+            for prefix in ("=", "+", "-", "@", "\t", "\r"):
+                self.assertEqual(ps._csv_safe(f"{prefix}X"), f"'{prefix}X")
+            for lead_formula in ("\n=1+1", " =1+1", "  +cmd"):
+                self.assertEqual(ps._csv_safe(lead_formula), f"'{lead_formula}")
+            self.assertEqual(ps._csv_safe(" 192.168.1.1"), " 192.168.1.1")
+            self.assertEqual(ps._csv_safe(""), "")
             ps.show_port_menu()
 
         # cli_mode + main
