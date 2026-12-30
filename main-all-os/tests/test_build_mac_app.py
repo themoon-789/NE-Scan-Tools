@@ -50,21 +50,55 @@ class TestBuildMacApp(unittest.TestCase):
             self.assertEqual(loaded["CFBundleName"], "NE_Scan")
             self.assertEqual(loaded["CFBundleDisplayName"], "NE_Scan")
             self.assertEqual(loaded["CFBundleShortVersionString"], "9.9.9")
+            self.assertNotIn("LSUIElement", loaded)
 
-            # Beta Info.plist: numeric CFBundle*Version, BETA in bundle display name
+            # Beta Info.plist: numeric CFBundle*Version, BETA in bundle display name + LSUIElement fallback
             beta_plist = str(tmp / "InfoBeta.plist")
-            bma.create_info_plist(beta_plist, version="2.7.0-beta.2026123001")
+            bma.create_info_plist(beta_plist, version="2.7.0-beta.2026123001", ui_element=True)
             loaded_beta = plistlib.load(open(beta_plist, "rb"))
             self.assertEqual(loaded_beta["CFBundleName"], "NE_Scan BETA")
             self.assertEqual(loaded_beta["CFBundleDisplayName"], "NE_Scan BETA")
             self.assertEqual(loaded_beta["CFBundleShortVersionString"], "2.7.0")
             self.assertEqual(loaded_beta["CFBundleVersion"], "2.7.0")
+            self.assertTrue(loaded_beta["LSUIElement"])
 
             launcher = str(tmp / "MacOS" / "NE_Scan")
             bma.create_launcher_script(launcher)
             if os.name != "nt":
                 self.assertTrue(os.stat(launcher).st_mode & stat.S_IXUSR)
+            launcher_txt = open(launcher, "r", encoding="utf-8").read()
+            self.assertIn("gui_server.state", launcher_txt)
+            self.assertIn("--gui-child", launcher_txt)
+            self.assertIn("start_new_session=True", launcher_txt)
+            self.assertIn('exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@"', launcher_txt)
 
+            # Test compile_cocoa_launcher on non-darwin / missing clang / mocked clang / failed clang
+            cocoa_bin = str(tmp / "NE_Scan_cocoa")
+            with mock.patch("build_mac_app.sys.platform", "linux"):
+                self.assertFalse(bma.compile_cocoa_launcher(cocoa_bin))
+
+            def fake_clang(cmd, **kw):
+                if cmd[0] == "clang":
+                    out_idx = cmd.index("-o") + 1
+                    open(cmd[out_idx], "wb").write(b"\xcf\xfa\xed\xfe")
+                return FakeCompletedProcess(0)
+
+            with mock.patch("build_mac_app.sys.platform", "darwin"), \
+                 mock.patch("build_mac_app.shutil.which", side_effect=lambda name: f"/usr/bin/{name}"), \
+                 mock.patch("build_mac_app.subprocess.run", side_effect=fake_clang):
+                self.assertTrue(bma.compile_cocoa_launcher(cocoa_bin))
+
+            with mock.patch("build_mac_app.sys.platform", "darwin"), \
+                 mock.patch("build_mac_app.shutil.which", return_value="/usr/bin/clang"), \
+                 mock.patch("build_mac_app.subprocess.run", return_value=FakeCompletedProcess(1)):
+                self.assertFalse(bma.compile_cocoa_launcher(str(tmp / "NE_Scan_fail1")))
+
+            with mock.patch("build_mac_app.sys.platform", "darwin"), \
+                 mock.patch("build_mac_app.shutil.which", return_value="/usr/bin/clang"), \
+                 mock.patch("build_mac_app.subprocess.run", side_effect=OSError("no clang")):
+                self.assertFalse(bma.compile_cocoa_launcher(str(tmp / "NE_Scan_fail2")))
+
+            # Test build_app_bundle both with mocked Cocoa launcher True and False
             src = tmp / "src"
             src.mkdir()
             (src / "main.py").write_text("# main\n", encoding="utf-8")
@@ -75,11 +109,13 @@ class TestBuildMacApp(unittest.TestCase):
             (ext_info / "credential.json").write_text("{}", encoding="utf-8")
 
             app_out = str(tmp / "NE_Scan.app")
-            with mock.patch("build_mac_app.build_icns", return_value=False):
+            with mock.patch("build_mac_app.build_icns", return_value=False), \
+                 mock.patch("build_mac_app.compile_cocoa_launcher", return_value=False):
                 orig_gen = bma.generate_icon_png
                 with mock.patch("build_mac_app.generate_icon_png", side_effect=lambda p, size=512: orig_gen(p, size=16)):
                     info = bma.build_app_bundle(str(src), output_app_path=app_out, include_icon=True)
             self.assertEqual(info["app_path"], os.path.abspath(app_out))
+            self.assertFalse(info["cocoa_launcher"])
             self.assertTrue(os.path.isfile(os.path.join(app_out, "Contents", "Resources", "app", "main.py")))
             self.assertFalse(
                 os.path.exists(
@@ -87,7 +123,10 @@ class TestBuildMacApp(unittest.TestCase):
                 )
             )
 
-            bma.build_app_bundle(str(src), output_app_path=app_out, include_icon=False)
+            with mock.patch("build_mac_app.compile_cocoa_launcher", return_value=True):
+                info_cocoa = bma.build_app_bundle(str(src), output_app_path=app_out, include_icon=False)
+            self.assertTrue(info_cocoa["cocoa_launcher"])
+            self.assertTrue(os.path.isfile(os.path.join(app_out, "Contents", "MacOS", "NE_Scan_cli")))
 
             dmg = str(tmp / "test.dmg")
             with mock.patch("build_mac_app.shutil.which", return_value=None):

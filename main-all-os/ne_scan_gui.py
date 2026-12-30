@@ -1508,6 +1508,22 @@ def run_gui(host="127.0.0.1", port=8765, open_browser=True):
     chosen_port = find_available_port(host=host, preferred=port)
     server = create_server(host=host, port=chosen_port)
     url = f"http://{host}:{chosen_port}/"
+    state_path = os.path.join(ne_paths.DATA_DIR, "gui_server.state")
+    try:
+        os.makedirs(ne_paths.DATA_DIR, exist_ok=True)
+        with open(state_path, "w", encoding="utf-8") as fh:
+            json.dump(
+                {
+                    "pid": os.getpid(),
+                    "host": host,
+                    "port": chosen_port,
+                    "url": url,
+                    "version": ne_version.__version__,
+                },
+                fh,
+            )
+    except OSError:
+        pass
     print(f"{ne_version.display_app_name()} {ne_version.format_version_banner()} Desktop UI running at {url}")
     print("Press Ctrl+C or click Quit in the dashboard to stop.")
     if open_browser:
@@ -1517,6 +1533,14 @@ def run_gui(host="127.0.0.1", port=8765, open_browser=True):
     except KeyboardInterrupt:
         pass
     finally:
+        try:
+            if os.path.isfile(state_path):
+                with open(state_path, "r", encoding="utf-8") as fh:
+                    cur = json.load(fh)
+                if isinstance(cur, dict) and cur.get("pid") == os.getpid():
+                    os.remove(state_path)
+        except (OSError, ValueError):
+            pass
         server.server_close()
     return chosen_port
 

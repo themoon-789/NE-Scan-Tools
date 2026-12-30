@@ -18,6 +18,7 @@ desktop.ini
 *.json
 *.csv
 *.log
+*.state
 *.txt
 !**/requirements.txt
 reports/
