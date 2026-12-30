@@ -3,6 +3,22 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.0-beta.2026123002] — 2026-12-30
+
+### Added
+- **Custom Network Naming, Auto-save & Save Controls** (`main-all-os/ne_scan_gui.py`, `main-all-os/network_mapper.py`):
+  - Added custom network name input (`--name` CLI & Web UI) reflected in the Interactive HTML Map header, exported SVG/PNG filenames, and saved `<network_name>_<timestamp>.*` output files.
+  - Added an **Auto-save** toggle (with in-memory `/preview/<id>` when disabled) plus explicit **Save** actions (`POST /api/map/save`, `POST /api/scan/network/save`) for both Topology Mapper and Network Scanner.
+  - Added per-file delete and **Clear Output** controls (`POST /api/reports/delete`, `POST /api/reports/clear`) in the Reports & Output Files tab.
+- **Topology MAC Address & Vendor Mapping**:
+  - Updated SVG topology node cards (`network_mapper.py`) to show 3 lines (`IP`, `MAC Address`, `Vendor / Latency`) and added `MAC OUI / Type` to the Inspector panel.
+  - Added a searchable **MAC → Vendor & Device Type** summary table directly in the Desktop Web UI Topology tab.
+  - Added opt-in online OUI lookup fallback (`mac_ip_db.lookup_vendor_online()`, `--online-oui`, `POST /api/map/resolve-macs`) cached into `oui_cache.json`.
+
+### Changed
+- Unified `network_mapper.normalize_mac` and `_lookup_vendor` directly with `mac_ip_db` (supporting Cisco dotted and compact hex MAC formats).
+- Switched `network_scanner.export_results()` to `csv.writer` to safely quote vendor names containing commas.
+
 ## [2.7.0-beta.2026123001] — 2026-12-30
 
 ### Added
