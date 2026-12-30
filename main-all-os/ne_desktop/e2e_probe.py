@@ -130,6 +130,12 @@ def _probe_ui_and_exporters() -> dict[str, Any]:
         win.show()
         app.processEvents()
 
+        startup_overlay_visible = bool(win.startup_overlay.isVisible())
+        if not startup_overlay_visible:
+            raise RuntimeError("StartupInfinityOverlay did not display on initial win.show()")
+        win.dismiss_startup_overlay(immediate=True)
+        app.processEvents()
+
         tab_count = win.nav_list.count()
         page_count = win.pages.count()
         if tab_count != 12 or page_count != 12:
@@ -343,6 +349,7 @@ def _probe_ui_and_exporters() -> dict[str, Any]:
             "tabs": tab_count,
             "tab_titles": tab_titles,
             "themes_applied": themes_applied,
+            "startup_overlay_visible": startup_overlay_visible,
             "report_viewer_files": listed_count,
             "artifacts": {
                 "topo_html": topo_html,

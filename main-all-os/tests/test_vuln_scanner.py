@@ -111,10 +111,19 @@ class TestVulnScanner(unittest.TestCase):
             self.assertEqual(len(f_rtsp), 1)
 
         # Known CVEs (2026-12 DB + Palo Alto / Ivanti / NAS / Generic)
+        import re as _re
         self.assertEqual(vs.CVE_DB_UPDATED, "2026-12")
+        seen_cves = set()
         for vendor_key in ("hikvision", "dahua", "cisco", "fortinet", "paloalto", "ivanti", "nas", "generic"):
             self.assertIn(vendor_key, vs.KNOWN_CVES)
             self.assertTrue(len(vs.KNOWN_CVES[vendor_key]) >= 1)
+        for items in vs.KNOWN_CVES.values():
+            for entry in items:
+                self.assertRegex(entry["cve"], r"^CVE-\d{4}-\d{4,}$")
+                self.assertNotIn(entry["cve"], seen_cves)
+                seen_cves.add(entry["cve"])
+                if entry["check_type"] == "banner_match":
+                    _re.compile(entry["pattern"])
 
         f_cve = []
         def fake_cve_http(ip, port, path="/", method="GET", **kw):

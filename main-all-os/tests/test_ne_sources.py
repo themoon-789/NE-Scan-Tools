@@ -151,7 +151,11 @@ class _LoopbackHandler(BaseHTTPRequestHandler):
 class TestNeSources(unittest.TestCase):
     def test_registry_getters_and_url_builders(self):
         all_eps = ne_sources.list_endpoints()
-        self.assertGreaterEqual(len(all_eps), 12)
+        self.assertGreaterEqual(len(all_eps), 17)
+        self.assertEqual(len(all_eps), len({ep.id for ep in all_eps}))
+        for ep in all_eps:
+            self.assertTrue(ep.url.startswith("https://"), msg=f"Non-HTTPS URL: {ep.id}")
+            self.assertTrue(ep.probe_url.startswith("https://"), msg=f"Non-HTTPS probe URL: {ep.id}")
         db_eps = ne_sources.get_database_sources()
         upd_eps = ne_sources.get_app_update_sources()
         net_eps = ne_sources.get_network_intel_sources()

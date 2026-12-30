@@ -418,6 +418,7 @@ class TestSnmpAndMibs(unittest.TestCase):
         self.assertEqual(mib_stats["mib_db_updated"], "2026-12")
         self.assertEqual(mib_stats["module_count"], 20)
         self.assertEqual(mib_stats["node_count"], 318)
+        self.assertFalse(any(n.parent_oid and n.parent_oid not in db._nodes_by_str for n in db._nodes.values()))
 
 
 class TestDnsWhoisTftpSyslogNetflow(unittest.TestCase):

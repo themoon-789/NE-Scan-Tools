@@ -32,7 +32,7 @@ NE_Scan รองรับ 2 ช่องอัปเดต (ค่าเริ�
 | ช่อง (Channel) | รูปแบบ Tag ที่รับ | พฤติกรรมของ Updater | การแสดงผล |
 |---|---|---|---|
 | **`stable`** *(ค่าเริ่มต้น)* | `vMAJOR.MINOR.PATCH` | ใช้ `/releases/latest`, ข้าม tag ที่มี `-beta.` และ Pre-release ทั้งหมด | แสดงเวอร์ชันปกติ (`NE_Scan`) |
-| **`beta`** *(opt-in)* | `vMAJOR.MINOR.PATCH-beta.YYYYMMDDNN` + Stable | ดู `/releases` ทั้งหมดและเลือกเวอร์ชันสูงสุดตาม SemVer (`beta.01 < beta.02 < 2.7.0`) | แสดงป้าย **BETA** ใน Web UI, CLI, `--status`, `.dmg`, `.exe` |
+| **`beta`** *(opt-in)* | `vMAJOR.MINOR.PATCH-beta.YYYYMMDDNN` + Stable | ดู `/releases` ทั้งหมดและเลือกเวอร์ชันสูงสุดตาม SemVer (`beta.01 < beta.02 < 2.7.0`) | แสดงป้าย **BETA** ใน Native Desktop App, CLI, `--status`, `.dmg`, `.exe` |
 
 ### วิธีเก็บค่า Channel ของผู้ใช้ (นอก Repo)
 ตัวเลือก `--channel` ถูกบันทึกลงไฟล์ `config.json` ระดับผู้ใช้ (ห้ามเก็บใน Git repo):
@@ -73,11 +73,12 @@ python3 main-all-os/ne_sources.py --check
 python3 main-all-os/ne_sources.py --check --category app_update
 ```
 
-> **Database Sources & Reference Registry (`2026-12`)**:
-> - `mac_ip_db.py`: `https://standards-oui.ieee.org/oui/oui.csv`, `https://api.macvendors.com/{mac}`, IANA IPv4/IPv6 Special Registries (`iana-ipv4-special-registry-1.csv`, `iana-ipv6-special-registry-1.csv`)
-> - `port_scanner.py`: `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv`
-> - `vuln_scanner.py`: `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, `https://nvd.nist.gov/vuln/detail/`
-> - `updater.py` & `network_mapper.py`: GitHub Releases/Commits API (`api.github.com`, `github.com`), `https://ipinfo.io/json`, `https://api.ipify.org`
+> **Database Sources & Reference Registry (`2026-12`, 17 endpoints in `ne_sources.py`)**:
+> - `mac_ip_db.py`: `https://standards-oui.ieee.org/oui/oui.csv`, `https://api.macvendors.com/{mac}`, IANA IPv4/IPv6 Special Registries (`iana-ipv4-special-registry-1.csv`, `iana-ipv6-special-registry-1.csv`) — **2,070 OUIs / 69 vendors, 23 RFC ranges, 46 service ranges**
+> - `port_scanner.py`: `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv` — **415 service ports**
+> - `vuln_scanner.py`: `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json`, `https://nvd.nist.gov/vuln/detail/` — **31 CVEs / 8 categories**
+> - `ne_toolkit/mibs.py`: Offline SNMP MIB Database (**20 modules / 318 OIDs**)
+> - `ne_intel.py`, `updater.py` & `network_mapper.py`: IPinfo Sample CSVs + Live API (`ipinfo.io`), VirusTotal v3 (`virustotal.com`), GitHub Releases/Commits API (`api.github.com`, `github.com`), `https://api.ipify.org`
 
 ### วิธีที่ 2: ผ่านคำสั่ง CLI หรือเมนู `[U]`
 ```bash

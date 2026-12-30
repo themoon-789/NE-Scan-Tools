@@ -1,4 +1,4 @@
-# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.1)
+# 📘 คู่มือการใช้งาน NE_Scan — All-OS Edition (v2.7.2)
 
 > ⚠️ ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่ได้รับอนุญาตเป็นลายลักษณ์อักษรเท่านั้น
 > 🚀 ดูแผนพัฒนาเวอร์ชันถัดไปได้ที่ [ROADMAP_v3.md](ROADMAP_v3.md) · 🔄 วิธีอัปเดตแอปผ่าน Git/GitHub ดูที่ [UPDATE_GUIDE.md](UPDATE_GUIDE.md)
@@ -29,12 +29,17 @@
 
 ```
 NE_Scan/
-├── main.py                 ← จุดเริ่มต้น (เมนูรวมทุกเครื่องมือ)
+├── app_launcher.py         ← ตัวเปิด Native Desktop App / CLI (--cli / --version)
+├── ne_scan_desktop.py      ← Entry point ของ Standalone Native Desktop App (PySide6)
+├── ne_desktop/             ← โมดูล UI Desktop (Theme, Widgets, Topology View, Probes)
+├── main.py                 ← จุดเริ่มต้น CLI (เมนูรวมทุกเครื่องมือ)
+├── toolkit_cli.py          ← CLI ของ NE Engineering Toolkit (ne_toolkit/)
+├── ne_toolkit/             ← Pure-Python SNMP, MIB (20 modules / 318 OIDs), DNS/IPAM, NetFlow
 ├── *.py                    ← เครื่องมือแต่ละตัว (รันเดี่ยวได้)
-├── mac_ip_db.py            ← ฐานข้อมูลกลาง MAC/OUI & IP/CIDR
+├── mac_ip_db.py            ← ฐานข้อมูลกลาง MAC/OUI (2,070 OUIs / 69 vendors) & IP/CIDR
 ├── ne_intel.py             ← IPinfo (4 CSV + Live) & VirusTotal v3 Intel + Local API Vault
 ├── ne_pdf.py               ← Pure-Python Zero-Dep Port Scan PDF 1.4 Exporter
-├── ne_sources.py           ← ทะเบียนแหล่งฐานข้อมูล, Update Servers & Live Reachability Checker
+├── ne_sources.py           ← ทะเบียนแหล่งฐานข้อมูล (17 endpoints), Update Servers & Checker
 ├── ne_tls.py               ← Strict TLS / CA Bundle (certifi + SSL_CERT_FILE)
 ├── lookup_tool.py          ← เครื่องมือค้นหา IP/CIDR/MAC/Vendor & อัปเดต OUI
 ├── ne_paths.py             ← ตัวจัดการ path ของ input/output
@@ -43,9 +48,10 @@ NE_Scan/
 ├── extras/
 │   ├── CiscoIOS_v0.6/      ← Cisco IOS/IOS-XE Toolkit
 │   └── siraspaces/         ← SCP/SFTP Server สำหรับ Cisco
-├── tests/                  ← ชุดทดสอบอัตโนมัติ
+├── tests/                  ← ชุดทดสอบอัตโนมัติ (100% AST function coverage)
 └── docs/
     ├── USER_GUIDE.md       ← คู่มือนี้
+    ├── UPDATE_GUIDE.md     ← คู่มือการอัปเดต & Channel (Stable/Beta)
     └── ROADMAP_v3.md       ← แผนพัฒนา v3.0
 ```
 
@@ -94,6 +100,7 @@ sudo python3 main.py     # แนะนำ (อ่าน ARP/MAC ได้คร
 | D | SCP/SFTP Server | เซิร์ฟเวอร์รับ/ส่งไฟล์กับ Cisco |
 | E | IP/MAC Lookup | ค้นหา IP/CIDR/MAC/Vendor และอัปเดต IEEE OUI Cache |
 | F | Security Monitor | ตรวจ Webcam/Mic และ Failed Logon (Windows) |
+| U | App Updater | ตรวจสอบและอัปเดตแอปผ่าน Git/GitHub (`stable`/`beta`) |
 
 ### โหมด CLI (ไม่ผ่านเมนู)
 
@@ -232,7 +239,7 @@ copy scp://cisco@<server-ip>/image.bin flash:
 | **MAC / OUI & IP Intelligence** (`mac_ip_db.py`) | `2026-12` (2,070 OUIs / 69 vendors, 23 RFC ranges, 46 service ranges) | `https://standards-oui.ieee.org/oui/oui.csv` · `https://api.macvendors.com/{mac}` · `https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry-1.csv` · `https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry-1.csv` |
 | **IPinfo Sample Datasets** (`ne_intel.py`) | Live Download (`data/ipinfo_db/`, gitignored) | `https://ipinfo.io/data/sample/ipinfo_location.csv` · `https://ipinfo.io/data/sample/ipinfo_asn.csv` · `https://ipinfo.io/data/sample/ipinfo_privacy.csv` · `https://ipinfo.io/data/sample/company.csv` |
 | **VirusTotal & IPinfo Live APIs** (`ne_intel.py`) | Opt-in Live HTTPS (Strict TLS) | `https://ipinfo.io/{ip}/json` · `https://www.virustotal.com/api/v3/ip_addresses/{ip}` *(ตั้งค่า key เฉพาะในเครื่องผ่านปุ่ม `API Keys`, `data/api_keys.json` chmod `0600` หรือ env `NE_SCAN_IPINFO_TOKEN` / `NE_SCAN_VT_API_KEY` — ห้าม commit ขึ้น Git)* |
-| **Vulnerability & CVE Signatures** (`vuln_scanner.py`) | `2026-12` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` · `https://nvd.nist.gov/vuln/detail/` |
+| **Vulnerability & CVE Signatures** (`vuln_scanner.py`) | `2026-12` (31 CVEs / 8 categories) | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` · `https://nvd.nist.gov/vuln/detail/` |
 | **Service & Port Registry** (`port_scanner.py`) | `2026-12` (415 service ports) | `https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.csv` |
 | **Offline SNMP MIB Database** (`ne_toolkit/mibs.py`) | `2026-12` (20 modules / 318 OIDs) | IETF RFC MIB-II / IF-MIB / IP-MIB / BRIDGE-MIB / Cisco Enterprise MIBs |
 | **App Update & Public IP Intel** (`updater.py`, `network_mapper.py`) | Live HTTPS (Strict TLS) | `https://api.github.com/repos/themoon-789/NE-Scan-Tools/releases?per_page=5` · `https://api.github.com/repos/themoon-789/NE-Scan-Tools/commits/main` · `https://github.com/themoon-789/NE-Scan-Tools/releases` · `https://ipinfo.io/json` · `https://api.ipify.org` |
@@ -250,8 +257,8 @@ python3 main-all-os/ne_sources.py --check --allow-rate-limit --json
 ## 8. การทดสอบ
 
 ```bash
-python3 -m unittest discover -s tests -p "test_*.py" -v   # 110 tests
-python3 tests/verify_coverage.py                          # ตรวจว่าทุกฟังก์ชันถูกทดสอบ
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p "test_*.py" -v   # 185+ tests
+QT_QPA_PLATFORM=offscreen python3 tests/verify_coverage.py                          # ตรวจว่าทุกฟังก์ชันถูกทดสอบ (100% AST)
 ```
 เทสต์ทั้งหมดใช้ mock จึงไม่มีการสแกนหรือเชื่อมต่ออุปกรณ์จริง และไม่เขียนไฟล์ลง `output/`
 

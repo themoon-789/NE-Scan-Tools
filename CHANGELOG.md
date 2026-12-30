@@ -3,6 +3,23 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.2] — 2026-12-31
+
+### Added
+- **Startup Infinity (`∞`) Overlay & Unified App Icon (`main-all-os/ne_desktop/`)**:
+  - Added non-blocking glassmorphic `StartupInfinityOverlay` (`WA_TransparentForMouseEvents`, translucent background, theme-aware Cyan→Emerald→Indigo border glow, `QTimer` fade-out) shown once on `NEScanMainWindow` launch with zero startup delay and clean teardown under `QT_QPA_PLATFORM=offscreen` and `cwd=/` E2E (`e2e_probe.py`).
+  - Unified the Infinity (`∞`) emblem across multi-resolution `create_infinity_icon()` (`16`–`256` px) for window/Dock/Taskbar/System Tray and pure-Python `packaging/macos/build_mac_app.py:generate_icon_png()` for macOS `.icns`, Windows `.ico`, and Linux `AppIcon.png` + `install_linux.sh`.
+- **Reproducible README, Metric SVG & Screenshot Sync Tooling (`scripts/sync_readme_assets.py`)**:
+  - Added zero-dep CLI safe `scripts/sync_readme_assets.py` extracting live database/endpoint/AST test counts, generating dark/light `numbers-*.svg` and `security-*.svg`, capturing `1280x820` offscreen PySide6 Desktop screenshots using synthetic RFC 5737 demo data (`192.0.2.0/24`, `203.0.113.42`, `Demo-Core-LAN`), and validating sync + secret/PII hygiene (`--check`).
+- **Automated Post-Release README Sync Workflow (`.github/workflows/sync-readme.yml`)**:
+  - Triggers automatically after `Release` succeeds on a tag push (plus `workflow_dispatch` with `dry_run`), installs Qt + Thai/emoji fonts, verifies versions & assets, and commits refreshed `README.md` and `docs/pictures/` back to `main` with `[skip ci]`.
+
+### Changed
+- **Refreshed `README.md` & `docs/pictures/`**:
+  - Replaced legacy browser Web UI screenshots with 4 adaptive Dark/Light `<picture>` Desktop App screenshot pairs (Dashboard with Infinity startup badge, Enriched Lookup with 4 KPI cards, Native `QGraphicsView` Topology Map, and TCP/UDP Port Scanner with Export PDF), updated `security-*.svg` to In-Process & Strict TLS, and synchronized live metrics (`2,070` OUIs / `69` vendors, `415` ports, `31` CVEs, `20` MIBs / `318` OIDs, `17` endpoints, `100%` AST coverage).
+- **Maintenance & Database Audit**:
+  - Cleaned stale runtime artifacts in `main-all-os/output/`, synchronized `main-all-os/README.md`, `main-all-os/docs/USER_GUIDE.md`, and `main-all-os/docs/UPDATE_GUIDE.md`, and verified all `17` external endpoints in `ne_sources.py`.
+
 ## [2.7.1] — 2026-12-31
 
 ### Added

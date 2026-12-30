@@ -1,4 +1,4 @@
-# NE_Scan – All-OS Network Security Toolkit (v2.7.1)
+# NE_Scan – All-OS Network Security Toolkit (v2.7.2)
 
 > ⚠️ **สำหรับการใช้งานที่ได้รับอนุญาตเท่านั้น** — ใช้งานเฉพาะบนเครือข่ายของคุณเอง หรือเครือข่ายที่คุณได้รับอนุญาตเป็นลายลักษณ์อักษรในการตรวจสอบเท่านั้น
 
@@ -34,12 +34,12 @@
 
 ---
 
-### 🌟 ฟีเจอร์ใหม่และจุดเด่น (Latest Updates — v2.6.0 / DB 2026-12)
+### 🌟 ฟีเจอร์ใหม่และจุดเด่น (DB 2026-12 · Standalone Native Desktop)
 
-- 🗂️ **Unified MAC/OUI & IP Intelligence Database (`mac_ip_db.py`)**: ฐานข้อมูลกลางเดียว (**2,040 OUI prefixes / 69 vendors**) รวม Hikvision/EZVIZ/HiLook/Dahua/Reolink, Cisco Meraki, Ubiquiti, MikroTik, Aruba/HPE, Fortinet, Palo Alto, Juniper, Ruijie, Synology, QNAP, Proxmox, Supermicro, Lenovo, Raspberry Pi, Espressif, Tuya, Shelly, Starlink, Brother, Canon และ Epson พร้อมตรวจจับ **Private/Randomized MAC (LAA)**, **IPv4/IPv6 IANA/RFC Ranges**, **DNS/Cloud/Multicast Services** และรองรับอัปเดต IEEE OUI Cache ด้วย `--update-oui`
-- 🔎 **IP / MAC / Subnet Lookup Tool (`lookup_tool.py`, เมนู `[E]`)**: ค้นหา IP/CIDR/MAC (รองรับ Cisco dot `0050.56ab.cdef`), คำนวณ Subnet พร้อม **Cisco Wildcard Mask**, ค้นหา OUI ตามชื่อ Vendor และเช็คสถิติฐานข้อมูล
-- 🧭 **Refreshed Launcher & CLI (`main.py` & `network_scanner.py`)**: เมนูหลักจัดเป็น 4 หมวดชัดเจน พร้อมแถบสถานะ Local IP / Scope / Default Subnet / OUI DB, รองรับ `-V/--version`, `-m lookup`, `-m sec`, และ `network_scanner.py -t <target> -o <file> --map`
-- 🛡️ **Updated Vulnerability & Port Signatures**: เพิ่ม CVE check (Cisco IOS XE `CVE-2023-20198` / `CVE-2023-20273`, FortiOS `CVE-2024-21762`, OpenSSH `CVE-2024-6387`, Apache `CVE-2021-41773`) และพอร์ตยุคใหม่ (`Proxmox-VE 8006`, `Ollama-LLM 11434`, `Tailscale 41641`, `WireGuard 51820`)
+- 🗂️ **Unified MAC/OUI & IP Intelligence Database (`mac_ip_db.py`)**: ฐานข้อมูลกลางเดียว (**2,070 OUI prefixes / 69 vendors**, **23 IANA/RFC IP ranges**, **46 DNS/Cloud/Multicast service ranges**) รวม Hikvision/EZVIZ/HiLook/Dahua/Reolink, Cisco Meraki, Ubiquiti, MikroTik, Aruba/HPE, Fortinet, Palo Alto, Juniper, Ruijie, Synology, QNAP, Proxmox, Supermicro, Lenovo, Raspberry Pi, Espressif, Tuya, Shelly, Starlink, Brother, Canon และ Epson พร้อมตรวจจับ **Private/Randomized MAC (LAA)**, **IPv4/IPv6 IANA/RFC Ranges**, **DNS/Cloud/Multicast Services** และรองรับอัปเดต IEEE OUI Cache ด้วย `--update-oui`
+- 🔎 **IP / MAC / Subnet Lookup & Threat Intelligence (`lookup_tool.py`, `ne_intel.py`, เมนู `[E]`)**: ค้นหา IP/CIDR/MAC (รองรับ Cisco dot `0050.56ab.cdef`), คำนวณ Subnet พร้อม **Cisco Wildcard Mask**, ค้นหา OUI ตามชื่อ Vendor, ตรวจข้อมูล IPinfo (4 CSV + Live) & VirusTotal v3 แบบ opt-in และเช็คสถิติฐานข้อมูล
+- 🖥️ **Standalone Native Desktop App (`ne_scan_desktop.py` / `ne_desktop/`, PySide6 Qt 6)**: หน้าจอ Native GUI พร้อม Dashboard, Enriched IP/MAC Lookup, Native `QGraphicsView` Topology Map, Port Scanner + Pure-Python PDF Exporter (`ne_pdf.py`) โดยไม่เปิด HTTP Port หรือ Browser
+- 🛡️ **Updated Vulnerability, Port & Source Registries**: ฐานข้อมูลช่องโหว่ **31 CVEs ใน 8 หมวด** (`vuln_scanner.py`: Hikvision, Dahua, Cisco IOS XE/ISE/ASA, Fortinet, Palo Alto PAN-OS, Ivanti, NAS, Generic/OpenSSH/Tomcat/Apache), พอร์ตบริการ **415 พอร์ต** (`port_scanner.py`: `Proxmox-VE 8006`, `OpenTelemetry 4317/4318`, `Ollama-LLM 11434`, `Tailscale 41641`, `WireGuard 51820`), และทะเบียนแหล่งข้อมูลกลาง **17 endpoints** (`ne_sources.py --check`, Strict TLS `ne_tls.py`)
 - 🐛 **Bug Fixes**: แก้บั๊ก `import json` ที่หายไปใน `bcast_simple.py` (บน Windows) และแก้ typo `\bllpd\b` → `\blldp\b` ใน `broadcast_monitor.py`
 - 💻 **Cross-Platform Supported (macOS & Windows 11 & Linux)**: รองรับการทำงานเต็มรูปแบบทั้งบน **macOS** และ **Windows 11** รวมถึง Linux พร้อมระบบจัดการคำสั่ง ARP/Ping และ ANSI Colors บน Windows Console อัตโนมัติ
 - 🔍 **Multi-stage Host Discovery Engine**: ระบบค้นหาอุปกรณ์ 3 ชั้น (ICMP Ping → TCP Port Probe (80,443,554,8000,37777,8080,445,22,139) → ARP Table Lookup) ตรวจพบอุปกรณ์และกล้อง IP Camera ได้แม่นยำ แม้เปิด Firewall บล็อก ICMP Ping
@@ -252,15 +252,15 @@ python3 report_generator.py -i vuln_report.json -o report.html
 ## 🔐 ความปลอดภัยของไฟล์สำคัญ (.gitignore) และชุดทดสอบ (Automated Tests)
 
 ### การป้องกันไฟล์ Sensitive ไม่ให้ถูก Commit
-`.gitignore` กำหนดกฎยกเว้นไฟล์สำคัญและไฟล์ runtime โดยอัตโนมัติ ได้แก่ `credential.json`, `**/credential.json`, `*.pem`, `*.sqlite*`, `*.db`, `logs`, `logs/`, `session-logs/`, `baseline/`, `*.log`, `*.zip`
+`.gitignore` กำหนดกฎยกเว้นไฟล์สำคัญและไฟล์ runtime โดยอัตโนมัติ ได้แก่ `credential.json`, `**/credential.json`, `**/api_keys.json`, `ipinfo_db/`, `*.pem`, `*.sqlite*`, `*.db`, `logs`, `logs/`, `session-logs/`, `baseline/`, `*.log`, `*.zip`
 
 ### การรันชุดทดสอบอัตโนมัติ (Mocked Unit Tests & Coverage Verification)
 ```bash
 # รัน Unit Test ทั้งหมด (จำลองการทำงานทั้งหมด ไม่มีการสแกนหรือเชื่อมต่อไปยังเครือข่ายจริง)
-python3 -m unittest discover -s tests -p "test_*.py" -v
+QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p "test_*.py" -v
 
 # ตรวจสอบ Function Coverage 100% ของทุกฟังก์ชันและเมธอดในโค้ดเบส
-python3 tests/verify_coverage.py
+QT_QPA_PLATFORM=offscreen python3 tests/verify_coverage.py
 ```
 
 ---

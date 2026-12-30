@@ -50,7 +50,7 @@ from ne_toolkit.tools_snmp import subnet_list, switch_port_mapper
 try:
     from ne_version import APP_VERSION
 except Exception:
-    APP_VERSION = "2.7.1"
+    APP_VERSION = "2.7.2"
 
 try:
     import network_scanner as ns

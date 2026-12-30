@@ -267,12 +267,22 @@ class TestE2EProbe(unittest.TestCase):
 
             self.assertEqual(res["tabs"], 12)
             self.assertEqual(res["themes_applied"], ["dark", "light", "dark"])
+            self.assertTrue(res["startup_overlay_visible"])
             self.assertGreaterEqual(res["report_viewer_files"], 6)
             for key, artifact in res["artifacts"].items():
                 self.assertTrue(os.path.isfile(artifact), msg=f"Missing artifact {key}: {artifact}")
 
-            # Verify created_app branch when QApplication.instance() is initially None
+            # Verify failure when startup_overlay fails to appear on initial show()
             fake_app = mock.MagicMock()
+            fake_hidden_win = mock.MagicMock()
+            fake_hidden_win.startup_overlay.isVisible.return_value = False
+            with mock.patch("ne_desktop.e2e_probe.QApplication.instance", return_value=fake_app), \
+                 mock.patch("ne_desktop.e2e_probe.main_window.NEScanMainWindow", return_value=fake_hidden_win):
+                with self.assertRaises(RuntimeError):
+                    e2e_probe._probe_ui_and_exporters()
+            fake_hidden_win.quit_application.assert_called_once()
+
+            # Verify created_app branch when QApplication.instance() is initially None
             fake_win = mock.MagicMock()
             fake_win.nav_list.count.return_value = 10
             fake_win.pages.count.return_value = 10

@@ -63,20 +63,25 @@ def _png_chunk(tag, data):
 
 
 def generate_icon_png(png_path, size=512):
-    """สร้างไอคอน RGBA PNG รูป Infinity (∞) เรืองแสง Cyan→Emerald ด้วย Pure Python (zlib + struct)"""
+    """สร้างไอคอน RGBA PNG รูป Infinity (∞) เรืองแสง Cyan→Emerald→Indigo ด้วย Pure Python (zlib + struct)"""
     cx = cy = (size - 1) / 2.0
-    corner = size * 0.22
-    half = size * 0.46
+    corner = size * 0.24
+    half = size * 0.45
     a_param = size * 0.245
     a2 = a_param * a_param
-    stroke_half = size * 0.036
-    glow_width = size * 0.095
+    stroke_half = max(1.0, size * 0.038)
+    glow_width = max(2.0, size * 0.105)
+    rad_glow_r = max(1.0, size * 0.44)
+    dot_offset = a_param * 0.88
+    dot_r = max(1.0, size * 0.036)
+    border_band = max(1.5, size * 0.018)
     inv_sqrt2 = 1.0 / math.sqrt(2.0)
 
     rows = bytearray()
     for y in range(size):
         rows.append(0)
         dy = y - cy
+        dy2 = dy * dy
         t_y = y / max(1, size - 1)
         for x in range(size):
             dx = x - cx
@@ -87,37 +92,62 @@ def generate_icon_png(png_path, size=512):
                 rows.extend((0, 0, 0, 0))
                 continue
 
-            # Dark navy background with subtle vertical gradient
-            r = 8.0 + 10.0 * t_y
-            g = 15.0 + 16.0 * t_y
-            b = 34.0 + 28.0 * t_y
+            # Dark navy background (#060B16 -> #122140) matching theme.py
+            r = 6.0 + 12.0 * t_y
+            g = 11.0 + 22.0 * t_y
+            b = 22.0 + 42.0 * t_y
             alpha = 255 if box_d <= 0.0 else int(255.0 * (1.0 - box_d))
 
-            # Subtle inner border highlight
-            if -5.0 < box_d <= 0.0:
-                r = 38.0 + 18.0 * (1.0 - t_y)
-                g = 128.0 + 38.0 * t_y
-                b = 198.0 - 20.0 * t_y
+            # Subtle radial glow behind emblem
+            r2 = dx * dx + dy2
+            dist_r = math.sqrt(r2)
+            if dist_r < rad_glow_r:
+                rg_t = dist_r / rad_glow_r
+                if rg_t < 0.55:
+                    u = rg_t / 0.55
+                    glow_a = 0.33 * (1.0 - u) + 0.12 * u
+                    gr_bg = 56.0 + (52.0 - 56.0) * u
+                    gg_bg = 189.0 + (211.0 - 189.0) * u
+                    gb_bg = 248.0 + (153.0 - 248.0) * u
+                else:
+                    u = (rg_t - 0.55) / 0.45
+                    glow_a = 0.12 * (1.0 - u)
+                    gr_bg, gg_bg, gb_bg = 52.0, 211.0, 153.0
+                r = r + (gr_bg - r) * glow_a
+                g = g + (gg_bg - g) * glow_a
+                b = b + (gb_bg - b) * glow_a
+
+            # Subtle inner border highlight (#2B6CB0)
+            if -border_band < box_d <= 0.0:
+                b_cov = max(0.0, min(1.0, (border_band + box_d) / border_band))
+                r = r + (43.0 - r) * (0.65 * b_cov)
+                g = g + (108.0 - g) * (0.65 * b_cov)
+                b = b + (176.0 - b) * (0.65 * b_cov)
 
             # Lemniscate of Bernoulli: (x^2 + y^2)^2 - 2 a^2 (x^2 - y^2) = 0
-            r2 = dx * dx + dy * dy
-            dist_r = math.sqrt(r2)
             if dist_r < 0.18 * a_param:
                 lem_d = min(abs(dx - dy), abs(dx + dy)) * inv_sqrt2
             else:
-                f_val = r2 * r2 - 2.0 * a2 * (dx * dx - dy * dy)
+                f_val = r2 * r2 - 2.0 * a2 * (dx * dx - dy2)
                 dfx = 4.0 * dx * (r2 - a2)
                 dfy = 4.0 * dy * (r2 + a2)
                 grad = max(math.hypot(dfx, dfy), 1e-6)
                 lem_d = abs(f_val) / grad
 
-            # Horizontal Cyan (#38bdf8) -> Emerald (#34d399) gradient
+            # 3-stop horizontal gradient: Cyan (#38BDF8) -> Emerald (#34D399) -> Indigo (#818CF8)
             gt = max(0.0, min(1.0, (dx / max(1.0, 2.0 * a_param * 1.45)) + 0.5))
-            gr = 56.0 + (52.0 - 56.0) * gt
-            gg = 189.0 + (211.0 - 189.0) * gt
-            gb = 248.0 + (153.0 - 248.0) * gt
+            if gt <= 0.5:
+                u = gt * 2.0
+                gr = 56.0 + (52.0 - 56.0) * u
+                gg = 189.0 + (211.0 - 189.0) * u
+                gb = 248.0 + (153.0 - 248.0) * u
+            else:
+                u = (gt - 0.5) * 2.0
+                gr = 52.0 + (129.0 - 52.0) * u
+                gg = 211.0 + (140.0 - 211.0) * u
+                gb = 153.0 + (248.0 - 153.0) * u
 
-            # Outer glow
+            # Outer glow around Infinity curve
             if lem_d < glow_width:
                 glow = ((glow_width - lem_d) / glow_width) ** 2.2 * 0.55
                 r = r + (gr - r) * glow
@@ -134,6 +164,21 @@ def generate_icon_png(png_path, size=512):
                 r = r + (sr - r) * cov
                 g = g + (sg - g) * cov
                 b = b + (sb - b) * cov
+
+            # Two focal dots inside left (#38BDF8) and right (#34D399) loops
+            d_left = math.hypot(dx + dot_offset, dy)
+            if d_left < dot_r + 1.0:
+                cov_d = max(0.0, min(1.0, dot_r + 0.75 - d_left))
+                r = r + (56.0 - r) * cov_d
+                g = g + (189.0 - g) * cov_d
+                b = b + (248.0 - b) * cov_d
+            else:
+                d_right = math.hypot(dx - dot_offset, dy)
+                if d_right < dot_r + 1.0:
+                    cov_d = max(0.0, min(1.0, dot_r + 0.75 - d_right))
+                    r = r + (52.0 - r) * cov_d
+                    g = g + (211.0 - g) * cov_d
+                    b = b + (153.0 - b) * cov_d
 
             rows.extend((
                 max(0, min(255, int(r))),

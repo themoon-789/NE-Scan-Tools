@@ -676,7 +676,7 @@ def apply_theme(app: QApplication, mode: str = "system") -> str:
 
 def create_infinity_pixmap(size: int = 128) -> QPixmap:
     """วาดโลโก้ Infinity (∞) เรืองแสง Cyan→Emerald→Indigo บนพื้นหลัง Dark Navy"""
-    px = max(24, int(size))
+    px = max(16, int(size))
     pm = QPixmap(px, px)
     pm.fill(Qt.GlobalColor.transparent)
 
@@ -758,7 +758,7 @@ def create_infinity_pixmap(size: int = 128) -> QPixmap:
 def create_infinity_icon(size: int = 128) -> QIcon:
     """สร้าง QIcon รูป Infinity สำหรับ Window, Dock และ System Tray"""
     icon = QIcon()
-    for sz in (32, 64, size):
+    for sz in sorted({16, 32, 48, 64, max(16, int(size)), 256}):
         icon.addPixmap(create_infinity_pixmap(sz))
     return icon
 

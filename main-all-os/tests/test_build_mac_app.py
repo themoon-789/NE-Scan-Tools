@@ -21,10 +21,18 @@ class TestBuildMacApp(unittest.TestCase):
     def test_generate_infinity_icon_and_build_icns(self):
         with temp_cwd() as tmp:
             png = str(tmp / "sub" / "icon.png")
-            out = bma.generate_icon_png(png, size=48)
+            out = bma.generate_icon_png(png, size=64)
             self.assertEqual(out, png)
             data = Path(png).read_bytes()
             self.assertTrue(data.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(data[16:20], "big"), 64)
+            self.assertEqual(int.from_bytes(data[20:24], "big"), 64)
+
+            png_sm = str(tmp / "sub" / "icon16.png")
+            bma.generate_icon_png(png_sm, size=16)
+            data_sm = Path(png_sm).read_bytes()
+            self.assertTrue(data_sm.startswith(b"\x89PNG\r\n\x1a\n"))
+            self.assertEqual(int.from_bytes(data_sm[16:20], "big"), 16)
 
             icns = str(tmp / "AppIcon.icns")
             with mock.patch("build_mac_app.shutil.which", return_value=None):

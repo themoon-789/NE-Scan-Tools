@@ -12,8 +12,19 @@ from __future__ import annotations
 import os
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QThreadPool
-from PySide6.QtGui import QAction, QCloseEvent
+from PySide6.QtCore import QRectF, Qt, QThreadPool, QTimer
+from PySide6.QtGui import (
+    QAction,
+    QCloseEvent,
+    QColor,
+    QFont,
+    QLinearGradient,
+    QPainter,
+    QPaintEvent,
+    QPen,
+    QResizeEvent,
+    QShowEvent,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
@@ -49,9 +60,12 @@ from ne_desktop.theme import (
     apply_theme,
     create_infinity_icon,
     create_infinity_pixmap,
+    get_current_theme,
     get_theme_tokens,
     load_ui_settings,
+    mono_font,
     save_ui_settings,
+    ui_font,
 )
 from ne_desktop.toolkit_tabs import (
     ToolkitDomainWidget,
@@ -87,6 +101,130 @@ from ne_desktop.workers import (
 )
 
 
+class StartupInfinityOverlay(QWidget):
+    """Non-blocking glassmorphic Infinity (∞) badge shown once when the desktop window opens."""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFixedSize(340, 92)
+        self._opacity = 1.0
+        self._emblem = create_infinity_pixmap(54)
+
+        self._hold_timer = QTimer(self)
+        self._hold_timer.setSingleShot(True)
+        self._hold_timer.timeout.connect(self._on_hold_timeout)
+
+        self._fade_timer = QTimer(self)
+        self._fade_timer.setInterval(40)
+        self._fade_timer.timeout.connect(self._on_fade_tick)
+
+    def start(self, duration_ms: int = 2200) -> None:
+        """Show the overlay immediately and schedule a smooth non-blocking fade-out."""
+        self._hold_timer.stop()
+        self._fade_timer.stop()
+        self._opacity = 1.0
+        self.show()
+        self.raise_()
+        self.update()
+        self._hold_timer.start(max(0, int(duration_ms)))
+
+    def _on_hold_timeout(self) -> None:
+        self._fade_timer.start()
+
+    def _on_fade_tick(self) -> None:
+        self._opacity = max(0.0, self._opacity - 0.1)
+        if self._opacity <= 0.01:
+            self._fade_timer.stop()
+            self._opacity = 0.0
+            self.hide()
+            return
+        self.update()
+
+    def dismiss(self, immediate: bool = True) -> None:
+        """Stop startup timers and hide immediately (or trigger smooth fade-out)."""
+        self._hold_timer.stop()
+        if immediate:
+            self._fade_timer.stop()
+            self._opacity = 0.0
+            self.hide()
+            return
+        if self.isVisible() and not self._fade_timer.isActive():
+            self._fade_timer.start()
+
+    def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802
+        if self._opacity <= 0.0:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setOpacity(self._opacity)
+
+        theme_name = get_current_theme()
+        tokens = get_theme_tokens(theme_name)
+        rect = QRectF(2.0, 2.0, self.width() - 4.0, self.height() - 4.0)
+        radius = 14.0
+
+        glow_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        glow_grad.setColorAt(0.0, QColor(56, 189, 248, 80))
+        glow_grad.setColorAt(0.5, QColor(52, 211, 153, 75))
+        glow_grad.setColorAt(1.0, QColor(129, 140, 248, 80))
+        painter.setPen(QPen(glow_grad, 4.0))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawRoundedRect(rect, radius, radius)
+
+        bg_grad = QLinearGradient(rect.topLeft(), rect.bottomLeft())
+        if theme_name == "light":
+            bg_grad.setColorAt(0.0, QColor(255, 255, 255, 238))
+            bg_grad.setColorAt(1.0, QColor(238, 243, 250, 242))
+        else:
+            bg_grad.setColorAt(0.0, QColor(22, 34, 60, 232))
+            bg_grad.setColorAt(1.0, QColor(11, 17, 32, 240))
+
+        border_grad = QLinearGradient(rect.topLeft(), rect.bottomRight())
+        border_grad.setColorAt(0.0, QColor("#38BDF8"))
+        border_grad.setColorAt(0.55, QColor("#34D399"))
+        border_grad.setColorAt(1.0, QColor("#818CF8"))
+        painter.setPen(QPen(border_grad, 1.4))
+        painter.setBrush(bg_grad)
+        painter.drawRoundedRect(rect, radius, radius)
+
+        emblem_y = int((self.height() - self._emblem.height()) / 2)
+        painter.drawPixmap(16, emblem_y, self._emblem)
+
+        text_x = 82
+        max_w = self.width() - text_x - 14
+
+        title_font = ui_font(14, QFont.Weight.Bold)
+        painter.setFont(title_font)
+        painter.setPen(QColor(tokens["text"]))
+        title_txt = "∞ NE_Scan"
+        painter.drawText(QRectF(text_x, 18, max_w, 24), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, title_txt)
+
+        title_w = painter.fontMetrics().horizontalAdvance(title_txt)
+        ver_font = mono_font(10, QFont.Weight.DemiBold)
+        painter.setFont(ver_font)
+        ver_txt = ne_version.format_version_banner()
+        painter.setPen(QColor(tokens["accent_fg"]))
+        painter.drawText(
+            QRectF(text_x + title_w + 8, 19, max(40.0, max_w - title_w - 8), 22),
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
+            ver_txt,
+        )
+
+        sub_font = ui_font(9, QFont.Weight.Medium)
+        painter.setFont(sub_font)
+        painter.setPen(QColor(tokens["muted"]))
+        sub_txt = painter.fontMetrics().elidedText(
+            "Standalone Native Desktop · Zero-Dep Core",
+            Qt.TextElideMode.ElideRight,
+            max_w,
+        )
+        painter.drawText(QRectF(text_x, 46, max_w, 24), Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, sub_txt)
+        painter.end()
+
+
 class NEScanMainWindow(QMainWindow):
     """หน้าต่างหลักของ NE_Scan Standalone Native Desktop Application"""
 
@@ -96,6 +234,7 @@ class NEScanMainWindow(QMainWindow):
         self.pool = QThreadPool.globalInstance()
         self._active_workers: list[FunctionWorker] = []
         self._force_quit = False
+        self._startup_overlay_shown = False
         self._last_net_results: list[dict[str, Any]] = []
         self._last_port_scan: dict[str, Any] = {}
 
@@ -243,6 +382,10 @@ class NEScanMainWindow(QMainWindow):
         root_lay.addWidget(sidebar)
         root_lay.addWidget(self.page_wrap, 1)
         self.setCentralWidget(root)
+
+        self.startup_overlay = StartupInfinityOverlay(self.centralWidget())
+        self.startup_overlay.hide()
+        self._reposition_startup_overlay()
 
         self.nav_list.currentRowChanged.connect(self._on_tab_changed)
         self.theme_combo.currentTextChanged.connect(self.set_theme_mode)
@@ -833,7 +976,33 @@ class NEScanMainWindow(QMainWindow):
         res = open_in_terminal(tool_key)
         self.term_msg.setText(f"✅ เปิด {res['title']}" if res.get("ok") else f"❌ {res.get('error', 'Failed')}")
 
+    def _reposition_startup_overlay(self) -> None:
+        cw = self.centralWidget()
+        if cw is None or not hasattr(self, "startup_overlay"):
+            return
+        margin = 24
+        x = max(margin, cw.width() - self.startup_overlay.width() - margin)
+        y = max(margin, cw.height() - self.startup_overlay.height() - margin)
+        self.startup_overlay.move(x, y)
+
+    def dismiss_startup_overlay(self, immediate: bool = True) -> None:
+        """ปิด Startup Infinity Overlay ทันทีหรือแบบค่อยๆ จางหาย"""
+        if hasattr(self, "startup_overlay"):
+            self.startup_overlay.dismiss(immediate=immediate)
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802
+        super().showEvent(event)
+        if not self._startup_overlay_shown:
+            self._startup_overlay_shown = True
+            self._reposition_startup_overlay()
+            self.startup_overlay.start()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:  # noqa: N802
+        super().resizeEvent(event)
+        self._reposition_startup_overlay()
+
     def closeEvent(self, event: QCloseEvent) -> None:  # noqa: N802
+        self.dismiss_startup_overlay(immediate=True)
         save_ui_settings(theme=self._theme_mode, geometry=self.saveGeometry())
         if not self._force_quit and self.tray_icon.isVisible():
             event.ignore()
@@ -848,6 +1017,7 @@ class NEScanMainWindow(QMainWindow):
     def quit_application(self) -> None:
         """หยุดบริการพื้นหลังทั้งหมดและปิดแอพอย่างสมบูรณ์"""
         self._force_quit = True
+        self.dismiss_startup_overlay(immediate=True)
         self.scp_console.stop_service()
         self.mon_console.stop_service()
         self.tray_icon.hide()
@@ -866,6 +1036,7 @@ def run_desktop_app(theme: str | None = None, argv: list[str] | None = None) -> 
         created = True
     app.setApplicationName(ne_version.display_app_name())
     app.setOrganizationName("themoon-789")
+    app.setWindowIcon(create_infinity_icon(128))
     app.setQuitOnLastWindowClosed(False)
     win = NEScanMainWindow(app, initial_theme=theme)
     win.show()

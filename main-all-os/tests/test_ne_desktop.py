@@ -9,7 +9,7 @@ from unittest import mock
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QCloseEvent, QPainter, QPixmap
+from PySide6.QtGui import QCloseEvent, QPainter, QPaintEvent, QPixmap
 from PySide6.QtWidgets import QApplication, QGraphicsSceneMouseEvent, QMessageBox, QSystemTrayIcon
 
 from tests.helpers import ensure_repo_on_path, suppress_output, temp_cwd
@@ -136,8 +136,14 @@ class TestNeScanDesktopAndTheme(unittest.TestCase):
 
         pm = theme.create_infinity_pixmap(64)
         self.assertFalse(pm.isNull())
+        pm16 = theme.create_infinity_pixmap(16)
+        self.assertEqual(pm16.width(), 16)
         icon = theme.create_infinity_icon(64)
         self.assertFalse(icon.isNull())
+        icon128 = theme.create_infinity_icon(128)
+        self.assertFalse(icon128.isNull())
+        avail_widths = {sz.width() for sz in icon128.availableSizes()}
+        self.assertTrue({16, 32, 48, 64, 128, 256}.issubset(avail_widths))
 
         fake_qs = mock.MagicMock()
         fake_qs.value.side_effect = lambda key, default=None: "bad_val" if key == "ui/theme" else None
@@ -684,8 +690,45 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
             win = main_window.NEScanMainWindow(_APP, initial_theme="dark")
             win.pool = mock.MagicMock()
             win.pool.start.side_effect = _sync_pool_start
+
+            # Startup Infinity Overlay: shown once on initial show(), non-blocking, theme-aware, clean teardown
+            win.show()
+            _APP.processEvents()
+            self.assertTrue(win.startup_overlay.isVisible())
+            self.assertTrue(win.startup_overlay.testAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents))
+            self.assertFalse(win.startup_overlay.grab().isNull())
+
+            win.resize(1360, 880)
+            _APP.processEvents()
+            cw = win.centralWidget()
+            self.assertEqual(win.startup_overlay.x(), cw.width() - win.startup_overlay.width() - 24)
+            self.assertEqual(win.startup_overlay.y(), cw.height() - win.startup_overlay.height() - 24)
+
             self.assertEqual(win.set_theme_mode("light"), "light")
+            self.assertFalse(win.startup_overlay.grab().isNull())
             self.assertEqual(win.set_theme_mode("dark"), "dark")
+
+            win.startup_overlay._on_hold_timeout()
+            for _ in range(12):
+                win.startup_overlay._on_fade_tick()
+            self.assertFalse(win.startup_overlay.isVisible())
+            win.startup_overlay.paintEvent(QPaintEvent(win.startup_overlay.rect()))
+
+            win.startup_overlay.start(duration_ms=2200)
+            self.assertTrue(win.startup_overlay.isVisible())
+            win.dismiss_startup_overlay(immediate=False)
+            self.assertTrue(win.startup_overlay._fade_timer.isActive())
+            win.dismiss_startup_overlay(immediate=True)
+            self.assertFalse(win.startup_overlay.isVisible())
+            self.assertFalse(win.startup_overlay._hold_timer.isActive())
+            self.assertFalse(win.startup_overlay._fade_timer.isActive())
+
+            # restore_window() must NOT replay the startup overlay
+            win.hide()
+            win.restore_window()
+            _APP.processEvents()
+            self.assertFalse(win.startup_overlay.isVisible())
+
             win._on_tab_changed(0)
             win._on_tab_changed(11)
             win.chan_combo.setCurrentText("beta")

@@ -56,6 +56,8 @@ class TestPortScanner(unittest.TestCase):
         self.assertEqual(ps.PORTS_DB_UPDATED, "2026-12")
         keys = list(ps.SERVICE_PORTS.keys())
         self.assertEqual(keys, sorted(keys))
+        self.assertGreaterEqual(len(ps.SERVICE_PORTS), 415)
+        self.assertTrue(all(1 <= port <= 65535 and str(name).strip() for port, name in ps.SERVICE_PORTS.items()))
         self.assertEqual(ps.SERVICE_PORTS[4317], "OpenTelemetry-gRPC")
         self.assertEqual(ps.SERVICE_PORTS[4318], "OpenTelemetry-HTTP")
         self.assertEqual(ps.SERVICE_PORTS[5684], "CoAPS")
