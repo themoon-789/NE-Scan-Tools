@@ -173,7 +173,7 @@ def build_icns(png_path, icns_path):
             return False
 
 
-def create_info_plist(plist_path, version=None):
+def create_info_plist(plist_path, version=None, ui_element=False):
     """สร้างไฟล์ Info.plist สำหรับ macOS .app (เลขเวอร์ชันล้วนตามสเปก Apple + ป้าย BETA ในชื่อแอป)"""
     raw_ver = version or ne_version.__version__
     numeric_ver = ne_version.base_version(raw_ver)
@@ -191,6 +191,8 @@ def create_info_plist(plist_path, version=None):
         "NSHighResolutionCapable": True,
         "LSApplicationCategoryType": "public.app-category.utilities",
     }
+    if ui_element:
+        plist["LSUIElement"] = True
     parent = os.path.dirname(plist_path)
     if parent:
         os.makedirs(parent, exist_ok=True)
@@ -199,9 +201,267 @@ def create_info_plist(plist_path, version=None):
     return plist_path
 
 
+COCOA_LAUNCHER_OBJC = r"""#import <Cocoa/Cocoa.h>
+#include <limits.h>
+#include <mach-o/dyld.h>
+#include <signal.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
+
+@interface AppDelegate : NSObject <NSApplicationDelegate>
+@property (nonatomic, copy) NSString *cliPath;
+@property (nonatomic, strong) NSTask *serverTask;
+@property (nonatomic, assign) BOOL userQuitting;
+- (instancetype)initWithCliPath:(NSString *)cliPath;
+@end
+
+@implementation AppDelegate
+
+- (instancetype)initWithCliPath:(NSString *)cliPath {
+    self = [super init];
+    if (self) {
+        _cliPath = [cliPath copy];
+    }
+    return self;
+}
+
+- (NSString *)resolveHomeDir {
+    const char *envHome = getenv("NE_SCAN_HOME");
+    if (envHome && envHome[0] != '\0') {
+        return [NSString stringWithUTF8String:envHome];
+    }
+    NSString *bundlePath = [[NSBundle mainBundle] bundlePath];
+    NSString *appParent = [bundlePath stringByDeletingLastPathComponent];
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *userApps = [NSHomeDirectory() stringByAppendingPathComponent:@"Applications"];
+    if ([appParent isEqualToString:@"/Applications"] ||
+        [appParent isEqualToString:userApps] ||
+        ![fm isWritableFileAtPath:appParent]) {
+        return [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/NE_Scan"];
+    }
+    NSString *devCore = [[appParent stringByAppendingPathComponent:@"../main-all-os"] stringByStandardizingPath];
+    BOOL isDir = NO;
+    if ([fm fileExistsAtPath:devCore isDirectory:&isDir] && isDir) {
+        return devCore;
+    }
+    return appParent;
+}
+
+- (NSURL *)currentDashboardURL {
+    NSString *stateFile = [[[self resolveHomeDir] stringByAppendingPathComponent:@"data"]
+        stringByAppendingPathComponent:@"gui_server.state"];
+    NSData *data = [NSData dataWithContentsOfFile:stateFile];
+    if (data) {
+        id obj = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if ([obj isKindOfClass:[NSDictionary class]]) {
+            NSString *urlStr = obj[@"url"];
+            if ([urlStr isKindOfClass:[NSString class]] && urlStr.length > 0) {
+                NSURL *parsed = [NSURL URLWithString:urlStr];
+                if (parsed) {
+                    return parsed;
+                }
+            }
+        }
+    }
+    return [NSURL URLWithString:@"http://127.0.0.1:8765/"];
+}
+
+- (void)openDashboardAction:(id)sender {
+    (void)sender;
+    [[NSWorkspace sharedWorkspace] openURL:[self currentDashboardURL]];
+}
+
+- (void)setupMainMenu {
+    NSMenu *menubar = [[NSMenu alloc] init];
+    NSMenuItem *appMenuItem = [[NSMenuItem alloc] init];
+    [menubar addItem:appMenuItem];
+    [NSApp setMainMenu:menubar];
+
+    NSMenu *appMenu = [[NSMenu alloc] init];
+    NSMenuItem *openItem = [[NSMenuItem alloc]
+        initWithTitle:@"Open Web Dashboard"
+        action:@selector(openDashboardAction:)
+        keyEquivalent:@"o"];
+    openItem.target = self;
+    [appMenu addItem:openItem];
+    [appMenu addItem:[NSMenuItem separatorItem]];
+    NSMenuItem *quitItem = [[NSMenuItem alloc]
+        initWithTitle:@"Quit NE_Scan"
+        action:@selector(terminate:)
+        keyEquivalent:@"q"];
+    [appMenu addItem:quitItem];
+    [appMenuItem setSubmenu:appMenu];
+}
+
+- (void)applicationDidFinishLaunching:(NSNotification *)notification {
+    (void)notification;
+    [self setupMainMenu];
+
+    NSTask *task = [[NSTask alloc] init];
+    task.executableURL = [NSURL fileURLWithPath:self.cliPath];
+    task.arguments = @[@"--gui-child"];
+    __weak AppDelegate *weakSelf = self;
+    task.terminationHandler = ^(NSTask *ended) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            AppDelegate *strongSelf = weakSelf;
+            if (!strongSelf) {
+                return;
+            }
+            int code = ended.terminationStatus;
+            if (!strongSelf.userQuitting && code != 0 && code != 42) {
+                NSAlert *alert = [[NSAlert alloc] init];
+                alert.messageText = @"NE_Scan";
+                alert.informativeText = @"ไม่สามารถเปิด NE_Scan Web UI ได้ กรุณาตรวจสอบไฟล์ log ใน data/gui_launch.log";
+                alert.alertStyle = NSAlertStyleCritical;
+                [alert runModal];
+            }
+            [NSApp terminate:nil];
+        });
+    };
+    NSError *err = nil;
+    if (![task launchAndReturnError:&err]) {
+        NSAlert *alert = [[NSAlert alloc] init];
+        alert.messageText = @"NE_Scan";
+        alert.informativeText = err ? err.localizedDescription : @"Failed to launch NE_Scan Web UI.";
+        alert.alertStyle = NSAlertStyleCritical;
+        [alert runModal];
+        [NSApp terminate:nil];
+        return;
+    }
+    self.serverTask = task;
+}
+
+- (BOOL)applicationShouldHandleReopen:(NSApplication *)sender hasVisibleWindows:(BOOL)flag {
+    (void)sender;
+    (void)flag;
+    [self openDashboardAction:nil];
+    return YES;
+}
+
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication *)sender {
+    (void)sender;
+    self.userQuitting = YES;
+    if (self.serverTask && self.serverTask.running) {
+        pid_t pid = self.serverTask.processIdentifier;
+        if (pid > 0) {
+            kill(pid, SIGINT);
+            for (int i = 0; i < 30 && self.serverTask.running; i++) {
+                usleep(50000);
+            }
+            if (self.serverTask.running) {
+                kill(pid, SIGTERM);
+                for (int i = 0; i < 10 && self.serverTask.running; i++) {
+                    usleep(50000);
+                }
+            }
+        }
+    }
+    return NSTerminateNow;
+}
+
+@end
+
+static NSString *resolveSelfDir(void) {
+    uint32_t size = 0;
+    _NSGetExecutablePath(NULL, &size);
+    char *buf = (char *)malloc((size_t)size + 1);
+    NSString *selfDir = nil;
+    if (buf && _NSGetExecutablePath(buf, &size) == 0) {
+        char resolved[PATH_MAX];
+        if (realpath(buf, resolved) != NULL) {
+            selfDir = [[NSString stringWithUTF8String:resolved] stringByDeletingLastPathComponent];
+        } else {
+            selfDir = [[NSString stringWithUTF8String:buf] stringByDeletingLastPathComponent];
+        }
+    }
+    free(buf);
+    if (!selfDir) {
+        selfDir = [[[NSBundle mainBundle] executablePath] stringByDeletingLastPathComponent];
+    }
+    return selfDir;
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        NSString *selfDir = resolveSelfDir();
+        NSString *cliPath = [selfDir stringByAppendingPathComponent:@"NE_Scan_cli"];
+        if (argc > 1 &&
+            strncmp(argv[1], "-psn_", 5) != 0 &&
+            strncmp(argv[1], "-Apple", 6) != 0 &&
+            strncmp(argv[1], "-NS", 3) != 0) {
+            char **newArgv = (char **)calloc((size_t)argc + 1, sizeof(char *));
+            if (!newArgv) {
+                return 1;
+            }
+            newArgv[0] = strdup([cliPath UTF8String]);
+            for (int i = 1; i < argc; i++) {
+                newArgv[i] = strdup(argv[i]);
+            }
+            execv([cliPath UTF8String], newArgv);
+            perror("execv NE_Scan_cli");
+            return 1;
+        }
+        NSApplication *app = [NSApplication sharedApplication];
+        [app setActivationPolicy:NSApplicationActivationPolicyRegular];
+        AppDelegate *delegate = [[AppDelegate alloc] initWithCliPath:cliPath];
+        [app setDelegate:delegate];
+        [app run];
+    }
+    return 0;
+}
+"""
+
+
+def compile_cocoa_launcher(output_bin_path):
+    """คอมไพล์ Native Cocoa Wrapper (Objective-C) เพื่อไม่ให้ macOS ขึ้น Not Responding และรองรับ reopen/Quit"""
+    if sys.platform != "darwin" or not shutil.which("clang"):
+        return False
+    parent = os.path.dirname(output_bin_path)
+    if parent:
+        os.makedirs(parent, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmpdir:
+        src_path = os.path.join(tmpdir, "ne_scan_cocoa.m")
+        with open(src_path, "w", encoding="utf-8") as fh:
+            fh.write(COCOA_LAUNCHER_OBJC)
+        base_flags = [
+            "clang",
+            "-fobjc-arc",
+            "-O2",
+            "-Wall",
+            "-Wextra",
+            "-framework",
+            "Cocoa",
+            src_path,
+            "-o",
+            output_bin_path,
+        ]
+        compiled = False
+        for arch_flags in (["-arch", "arm64", "-arch", "x86_64"], []):
+            try:
+                res = subprocess.run(
+                    base_flags[:1] + arch_flags + base_flags[1:],
+                    capture_output=True,
+                    text=True,
+                )
+                if res.returncode == 0 and os.path.isfile(output_bin_path):
+                    compiled = True
+                    break
+            except OSError:
+                return False
+        if not compiled:
+            return False
+    mode = os.stat(output_bin_path).st_mode
+    os.chmod(output_bin_path, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    codesign = shutil.which("codesign")
+    if codesign:
+        subprocess.run([codesign, "--force", "-s", "-", output_bin_path], capture_output=True, text=True)
+    return True
+
+
 def create_launcher_script(launcher_path):
-    """สร้าง executable Contents/MacOS/NE_Scan ที่หา python3 และเปิด app_launcher.py"""
-    script = """#!/usr/bin/env bash
+    """สร้าง executable shell script หา python3, reuse instance เดิม หรือรัน Web UI เบื้องหลัง"""
+    script = r"""#!/usr/bin/env bash
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -231,11 +491,93 @@ else
   export NE_SCAN_HOME="$APP_PARENT"
 fi
 
+export PYTHONUNBUFFERED=1
 mkdir -p "$NE_SCAN_HOME/output" "$NE_SCAN_HOME/data"
-LOG_FILE="$NE_SCAN_HOME/output/gui_launch.log"
+LOG_FILE="$NE_SCAN_HOME/data/gui_launch.log"
+STATE_FILE="$NE_SCAN_HOME/data/gui_server.state"
 
 cd "$APP_DIR"
-exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@" >>"$LOG_FILE" 2>&1
+if [ "$#" -gt 0 ] && [ "${1:-}" != "--gui-child" ]; then
+  exec "$PYTHON" "$APP_DIR/app_launcher.py" "$@"
+fi
+
+LIVE_URL="$("$PYTHON" -c '
+import json, os, sys, urllib.request
+state_file = sys.argv[1]
+candidates = []
+if os.path.isfile(state_file):
+    try:
+        with open(state_file, "r", encoding="utf-8") as fh:
+            url = (json.load(fh) or {}).get("url", "")
+            if url:
+                candidates.append(url)
+    except Exception:
+        pass
+if "http://127.0.0.1:8765/" not in candidates:
+    candidates.append("http://127.0.0.1:8765/")
+for url in candidates:
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/api/status", timeout=1.0) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        if isinstance(data, dict) and data.get("app_name") == "NE_Scan":
+            print(url)
+            sys.exit(0)
+    except Exception:
+        pass
+if os.path.isfile(state_file):
+    try:
+        os.remove(state_file)
+    except OSError:
+        pass
+' "$STATE_FILE" 2>/dev/null || true)"
+
+if [ "${1:-}" = "--gui-child" ]; then
+  if [ -n "$LIVE_URL" ]; then
+    /usr/bin/open "$LIVE_URL" >/dev/null 2>&1 || true
+    exit 42
+  fi
+  exec "$PYTHON" "$APP_DIR/app_launcher.py" >>"$LOG_FILE" 2>&1
+fi
+
+if [ -n "$LIVE_URL" ]; then
+  /usr/bin/open "$LIVE_URL" >/dev/null 2>&1 || true
+  exit 0
+fi
+
+SERVER_PID="$("$PYTHON" -c '
+import os, subprocess, sys
+log_file, app_dir = sys.argv[1], sys.argv[2]
+with open(log_file, "ab") as lf, open("/dev/null", "rb") as dn:
+    proc = subprocess.Popen(
+        [sys.executable, os.path.join(app_dir, "app_launcher.py")],
+        cwd=app_dir,
+        stdin=dn,
+        stdout=lf,
+        stderr=subprocess.STDOUT,
+        start_new_session=True,
+        close_fds=True,
+    )
+print(proc.pid)
+' "$LOG_FILE" "$APP_DIR")"
+
+READY=""
+for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+  if ! kill -0 "$SERVER_PID" 2>/dev/null; then
+    break
+  fi
+  if [ -s "$STATE_FILE" ]; then
+    READY="1"
+    break
+  fi
+  sleep 0.2
+done
+
+if [ -z "$READY" ] && ! kill -0 "$SERVER_PID" 2>/dev/null; then
+  /usr/bin/osascript -e 'display alert "NE_Scan" message "ไม่สามารถเปิด NE_Scan Web UI ได้ กรุณาตรวจสอบไฟล์ log ใน data/gui_launch.log" as critical' >/dev/null 2>&1 || true
+  exit 1
+fi
+
+exit 0
 """
     parent = os.path.dirname(launcher_path)
     if parent:
@@ -282,8 +624,17 @@ def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
     os.makedirs(macos_dir, exist_ok=True)
     os.makedirs(res_dir, exist_ok=True)
 
-    create_info_plist(os.path.join(contents, "Info.plist"), version=mac_ip_db.APP_VERSION)
-    create_launcher_script(os.path.join(macos_dir, "NE_Scan"))
+    launcher_path = os.path.join(macos_dir, "NE_Scan")
+    cocoa_ok = compile_cocoa_launcher(launcher_path)
+    if cocoa_ok:
+        create_launcher_script(os.path.join(macos_dir, "NE_Scan_cli"))
+    else:
+        create_launcher_script(launcher_path)
+    create_info_plist(
+        os.path.join(contents, "Info.plist"),
+        version=mac_ip_db.APP_VERSION,
+        ui_element=not cocoa_ok,
+    )
     copy_app_payload(src, os.path.join(res_dir, "app"))
 
     icon_ok = False
@@ -294,7 +645,7 @@ def build_app_bundle(src_root=None, output_app_path=None, include_icon=True):
         if os.path.isfile(png_path):
             os.remove(png_path)
 
-    return {"app_path": app_path, "icon_built": icon_ok}
+    return {"app_path": app_path, "icon_built": icon_ok, "cocoa_launcher": cocoa_ok}
 
 
 def build_dmg(app_path, dmg_path, volname=None, staged_app_name=None):

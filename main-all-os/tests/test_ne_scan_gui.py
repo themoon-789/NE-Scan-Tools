@@ -318,15 +318,27 @@ class TestNeScanGui(unittest.TestCase):
                 ne_paths.OUTPUT_DIR, ne_paths.DATA_DIR = saved
 
         # run_gui & main
-        fake_srv = mock.MagicMock()
-        fake_srv.serve_forever.side_effect = KeyboardInterrupt
-        with mock.patch("ne_scan_gui.create_server", return_value=fake_srv), \
-             mock.patch("ne_scan_gui.webbrowser.open"), \
-             mock.patch("ne_scan_gui.threading.Timer") as m_timer, \
-             suppress_output():
-            gui.main(["--port", "0"])
-            m_timer.assert_called_once()
-            fake_srv.server_close.assert_called_once()
+        with temp_cwd() as tmp_gui:
+            fake_srv = mock.MagicMock()
+            state_seen = {}
+
+            def check_state_and_stop():
+                st_file = tmp_gui / "gui_server.state"
+                state_seen["exists"] = st_file.is_file()
+                state_seen["data"] = json.loads(st_file.read_text(encoding="utf-8"))
+                raise KeyboardInterrupt
+
+            fake_srv.serve_forever.side_effect = check_state_and_stop
+            with mock.patch("ne_scan_gui.create_server", return_value=fake_srv), \
+                 mock.patch("ne_scan_gui.webbrowser.open"), \
+                 mock.patch("ne_scan_gui.threading.Timer") as m_timer, \
+                 suppress_output():
+                gui.main(["--port", "0"])
+                m_timer.assert_called_once()
+                fake_srv.server_close.assert_called_once()
+            self.assertTrue(state_seen.get("exists"))
+            self.assertEqual(state_seen["data"]["pid"], os.getpid())
+            self.assertFalse((tmp_gui / "gui_server.state").exists())
 
 
 if __name__ == "__main__":
