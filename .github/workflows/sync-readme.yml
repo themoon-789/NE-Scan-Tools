@@ -49,7 +49,10 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y \
             libegl1 libgl1 libxkbcommon0 libdbus-1-3 libxcb-cursor0 \
-            fontconfig fonts-noto-core fonts-noto-color-emoji fonts-tlwg
+            fontconfig fonts-noto-core fonts-noto-color-emoji
+          for pkg in fonts-thai-tlwg fonts-noto-extra fonts-tlwg; do
+            sudo apt-get install -y "$pkg" || true
+          done
           sudo fc-cache -f
 
       - name: Install PySide6 & certifi
