@@ -1,4 +1,4 @@
-# 🍎 NE_Scan สำหรับ macOS (v2.7.2)
+# 🍎 NE_Scan สำหรับ macOS (v2.7.3)
 
 โฟลเดอร์นี้รวมตัวเปิดและสคริปต์ติดตั้งสำหรับ macOS โดยแชร์โค้ดหลักจาก **`../main-all-os/`** (ตัวสร้าง `.app`/`.dmg` อยู่ที่ `../packaging/macos/build_mac_app.py`)
 

@@ -482,6 +482,10 @@ def build_stylesheet(theme_name: str) -> str:
         border: 1.5px solid {c["border_focus"]};
         background-color: {c["surface"]};
     }}
+    QSpinBox, QDoubleSpinBox {{
+        padding: 4px 20px 4px 10px;
+        min-height: 22px;
+    }}
     QComboBox::drop-down {{
         border: none;
         width: 24px;

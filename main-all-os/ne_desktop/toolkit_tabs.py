@@ -12,9 +12,9 @@ from typing import Any, Callable
 
 from PySide6.QtCore import QThreadPool
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QCheckBox,
     QComboBox,
-    QDoubleSpinBox,
     QFormLayout,
     QFrame,
     QHBoxLayout,
@@ -22,14 +22,19 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
-    QSpinBox,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from ne_desktop.theme import mono_font
-from ne_desktop.widgets import LineChartWidget, RadialGaugeWidget, ResultsTableWidget
+from ne_desktop.widgets import (
+    LineChartWidget,
+    NumericDoubleSpinBox,
+    NumericSpinBox,
+    RadialGaugeWidget,
+    ResultsTableWidget,
+)
 from ne_desktop.workers import FunctionWorker, run_toolkit_action
 
 
@@ -40,19 +45,12 @@ def _line(default: str = "", placeholder: str = "") -> QLineEdit:
     return w
 
 
-def _spin(val: int, lo: int, hi: int) -> QSpinBox:
-    w = QSpinBox()
-    w.setRange(lo, hi)
-    w.setValue(val)
-    return w
+def _spin(val: int, lo: int, hi: int) -> NumericSpinBox:
+    return NumericSpinBox(lo, hi, val)
 
 
-def _dspin(val: float, lo: float, hi: float) -> QDoubleSpinBox:
-    w = QDoubleSpinBox()
-    w.setRange(lo, hi)
-    w.setSingleStep(0.1)
-    w.setValue(val)
-    return w
+def _dspin(val: float, lo: float, hi: float) -> NumericDoubleSpinBox:
+    return NumericDoubleSpinBox(lo, hi, val, step=0.1)
 
 
 def _combo(items: list[str], default: str | None = None) -> QComboBox:
@@ -179,6 +177,10 @@ class ToolkitDomainWidget(QWidget):
 
     def execute_current(self) -> None:
         """เรียกใช้ action ที่เลือกผ่าน QThreadPool"""
+        active_form = self.form_stack.currentWidget()
+        if active_form is not None:
+            for sb in active_form.findChildren(QAbstractSpinBox):
+                sb.interpretText()
         act = self.current_action()
         params = self._param_getters[act]()
         self.status_lbl.setText(f"⏳ กำลังรัน {act}...")
@@ -224,10 +226,10 @@ class ToolkitDomainWidget(QWidget):
 
 def build_diagnostics_tab(pool: QThreadPool) -> ToolkitDomainWidget:
     """สร้างแท็บ Diagnostics (Ping RTT/Jitter, Traceroute, Availability, WoL, TCP Reset)"""
-    p_tgt, p_cnt, p_to = _line("127.0.0.1"), _spin(4, 1, 50), _dspin(1.0, 0.1, 10.0)
-    t_tgt, t_hops, t_prb = _line("127.0.0.1"), _spin(20, 1, 64), _spin(2, 1, 5)
-    a_tgt, a_mth, a_prt, a_chk, a_com = _line("127.0.0.1"), _combo(["tcp", "icmp", "snmp"]), _spin(80, 1, 65535), _spin(2, 1, 20), _line("public")
-    w_mac, w_bc, w_prt, w_rep = _line("", "AA:BB:CC:DD:EE:FF"), _line("255.255.255.255"), _spin(9, 1, 65535), _spin(1, 1, 10)
+    p_tgt, p_cnt, p_to = _line("127.0.0.1"), _spin(4, 1, 1000), _dspin(1.0, 0.1, 60.0)
+    t_tgt, t_hops, t_prb = _line("127.0.0.1"), _spin(20, 1, 64), _spin(2, 1, 20)
+    a_tgt, a_mth, a_prt, a_chk, a_com = _line("127.0.0.1"), _combo(["tcp", "icmp", "snmp"]), _spin(80, 1, 65535), _spin(2, 1, 100), _line("public")
+    w_mac, w_bc, w_prt, w_rep = _line("", "AA:BB:CC:DD:EE:FF"), _line("255.255.255.255"), _spin(9, 1, 65535), _spin(1, 1, 20)
     r_tgt, r_mode, r_com, r_prt = _line("127.0.0.1"), _combo(["list", "reset"]), _line("private"), _spin(161, 1, 65535)
     r_lip, r_lpt, r_rip, r_rpt = _line(""), _spin(0, 0, 65535), _line(""), _spin(0, 0, 65535)
 
@@ -256,9 +258,9 @@ def build_snmp_tab(pool: QThreadPool) -> ToolkitDomainWidget:
     sw_t, sw_c, sw_p = _line("127.0.0.1/30"), _line("public,private"), _spin(161, 1, 65535)
     sp_sw, sp_c, sp_rt, sp_p, sp_cv, sp_vl = _line("127.0.0.1"), _line("public"), _line(""), _spin(161, 1, 65535), _check("Cisco @vlan indexing", False), _line("", "เช่น 1,10,20")
     sn_t, sn_c, sn_p = _line("127.0.0.1"), _line("public"), _spin(161, 1, 65535)
-    pp_rt, pp_dst, pp_c, pp_cnt, pp_p = _line("127.0.0.1"), _line("8.8.8.8"), _line("private"), _spin(5, 1, 20), _spin(161, 1, 65535)
+    pp_rt, pp_dst, pp_c, pp_cnt, pp_p = _line("127.0.0.1"), _line("8.8.8.8"), _line("private"), _spin(5, 1, 100), _spin(161, 1, 65535)
     hl_t, hl_c, hl_p = _line("127.0.0.1"), _line("public"), _spin(161, 1, 65535)
-    og_t, og_o, og_c, og_s, og_i, og_p = _line("127.0.0.1"), _line("1.3.6.1.2.1.1.3.0"), _line("public"), _spin(3, 1, 30), _dspin(0.2, 0.1, 10.0), _spin(161, 1, 65535)
+    og_t, og_o, og_c, og_s, og_i, og_p = _line("127.0.0.1"), _line("1.3.6.1.2.1.1.3.0"), _line("public"), _spin(3, 1, 200), _dspin(0.2, 0.1, 10.0), _spin(161, 1, 65535)
 
     return ToolkitDomainWidget(
         "📡 SNMP, MIB Explorer, Switch Port Mapper & Health",

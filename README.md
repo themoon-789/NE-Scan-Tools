@@ -25,7 +25,7 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
 
 ---
 
-# NE_Scan — All-OS Network Security Toolkit (v2.7.2)
+# NE_Scan — All-OS Network Security Toolkit (v2.7.3)
 
 [![CI](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml/badge.svg)](https://github.com/themoon-789/NE-Scan-Tools/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
@@ -42,12 +42,12 @@ git clone https://github.com/themoon-789/NE-Scan-Tools.git && cd NE-Scan-Tools &
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="docs/pictures/numbers-dark-phone.svg">
   <source media="(max-width: 600px)" srcset="docs/pictures/numbers-light-phone.svg">
   <source media="(prefers-color-scheme: dark)" srcset="docs/pictures/numbers-dark.svg">
-  <img src="docs/pictures/numbers-light.svg" width="100%" alt="0 external core packages, 16+ security and network tools, 2,070 OUI prefixes across 69 vendors, 415 service ports, 31 CVEs, 20 MIB modules (318 OIDs), and 100% AST test coverage (191 tests).">
+  <img src="docs/pictures/numbers-light.svg" width="100%" alt="0 external core packages, 16+ security and network tools, 2,070 OUI prefixes across 69 vendors, 415 service ports, 31 CVEs, 20 MIB modules (318 OIDs), and 100% AST test coverage (192 tests).">
 </picture>
 </p>
 
 <!-- NE_SCAN_METRICS:START -->
-> 📊 **Live Codebase Metrics (`v2.7.2` · DB `2026-12`):** **`0`** Core CLI Deps · **`2,070`** OUI Prefixes (`69` Vendors) · **`23`** RFC Ranges &amp; **`46`** IP Services · **`415`** Ports · **`31`** CVEs (`8` categories) · **`20`** MIBs (`318` OIDs) · **`17`** Source Endpoints · **`100%`** AST Coverage (`191` tests)
+> 📊 **Live Codebase Metrics (`v2.7.3` · DB `2026-12`):** **`0`** Core CLI Deps · **`2,070`** OUI Prefixes (`69` Vendors) · **`23`** RFC Ranges &amp; **`46`** IP Services · **`415`** Ports · **`31`** CVEs (`8` categories) · **`20`** MIBs (`318` OIDs) · **`17`** Source Endpoints · **`100%`** AST Coverage (`192` tests)
 <!-- NE_SCAN_METRICS:END -->
 
 <a id="desktop"></a>

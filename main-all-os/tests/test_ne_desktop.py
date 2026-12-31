@@ -519,6 +519,43 @@ class TestWidgetsTopologyReportsToolkitAndWindow(unittest.TestCase):
         cp._on_stopped(0)
         cp.close()
 
+    def test_numeric_spinboxes_multi_digit_and_thai(self):
+        from PySide6.QtGui import QValidator
+
+        sb = widgets.NumericSpinBox(1, 1000, 4)
+        sb.setPrefix("VLSM: ")
+        sb.setSuffix("x")
+        self.assertEqual(sb.validate("VLSM: 60x", 8)[0], QValidator.State.Acceptable)
+        self.assertEqual(sb.validate("VLSM: ๒๕x", 8)[1], "VLSM: 25x")
+        self.assertEqual(sb.validate("", 0)[0], QValidator.State.Intermediate)
+        self.assertEqual(sb.validate("VLSM: 9999x", 10)[0], QValidator.State.Intermediate)
+        self.assertEqual(sb.validate("VLSM: abcx", 9)[0], QValidator.State.Invalid)
+        self.assertEqual(sb.validate("VLSM: 1234567x", 12)[0], QValidator.State.Invalid)
+        self.assertEqual(sb.fixup("VLSM: 9999x"), "VLSM: 1000x")
+        self.assertEqual(sb.fixup("VLSM: x"), "VLSM: 1x")
+        self.assertEqual(sb.fixup("VLSM: ๒๕x"), "VLSM: 25x")
+        sb.close()
+
+        dsb = widgets.NumericDoubleSpinBox(0.1, 60.0, 1.0, step=0.1, decimals=2)
+        dsb.setSuffix(" s")
+        self.assertEqual(dsb.validate("12.5 s", 4)[0], QValidator.State.Acceptable)
+        self.assertEqual(dsb.validate("๑๒.๕ s", 4)[1], "12.5 s")
+        self.assertEqual(dsb.validate(".", 1)[0], QValidator.State.Intermediate)
+        self.assertEqual(dsb.validate("12. s", 3)[0], QValidator.State.Intermediate)
+        self.assertEqual(dsb.validate("999.0 s", 5)[0], QValidator.State.Intermediate)
+        self.assertEqual(dsb.validate("1.2.3 s", 5)[0], QValidator.State.Invalid)
+        self.assertEqual(dsb.validate("12345.0 s", 7)[0], QValidator.State.Invalid)
+        self.assertEqual(dsb.fixup("999.9 s"), "60.00 s")
+        self.assertEqual(dsb.fixup("bad s"), "0.10 s")
+        self.assertEqual(dsb.fixup("๑๒.๕ s"), "12.50 s")
+        dsb.close()
+
+        # Negative range edge check
+        nsb = widgets.NumericSpinBox(-10, 10, 0)
+        self.assertEqual(nsb.validate("-", 1)[0], QValidator.State.Intermediate)
+        self.assertEqual(nsb.validate("-5", 2)[0], QValidator.State.Acceptable)
+        nsb.close()
+
     def test_topology_view_and_tab(self):
         topo = {
             "nodes": [

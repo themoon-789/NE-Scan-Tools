@@ -12,8 +12,10 @@ import os
 from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QValidator
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QDoubleSpinBox,
     QFileDialog,
     QHBoxLayout,
     QHeaderView,
@@ -21,6 +23,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPlainTextEdit,
     QPushButton,
+    QSpinBox,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -439,3 +442,103 @@ class ConsolePanelWidget(QWidget):
 
     def _on_stopped(self, rc: int) -> None:
         self.status_lbl.setText(f"สถานะ: หยุดทำงาน (exit {rc})")
+
+
+_THAI_DIGITS = str.maketrans("๐๑๒๓๔๕๖๗๘๙", "0123456789")
+
+
+def _strip_affixes(text: str, prefix: str, suffix: str) -> str:
+    s = text.translate(_THAI_DIGITS)
+    if prefix and s.startswith(prefix):
+        s = s[len(prefix) :]
+    if suffix and s.endswith(suffix):
+        s = s[: -len(suffix)]
+    return s.strip()
+
+
+class NumericSpinBox(QSpinBox):
+    """QSpinBox ที่พิมพ์ตัวเลขหลายหลักและเลขไทย (๐-๙) ได้อิสระ พร้อม clamp ค่าเมื่อยืนยัน"""
+
+    def __init__(self, lo: int = 0, hi: int = 100, val: int = 0, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setRange(lo, hi)
+        self.setValue(val)
+        self.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
+        self.setKeyboardTracking(True)
+        self.setAccelerated(True)
+
+    def validate(self, text: str, pos: int) -> tuple[QValidator.State, str, int]:
+        norm = text.translate(_THAI_DIGITS)
+        s = _strip_affixes(norm, self.prefix(), self.suffix())
+        if s == "" or (self.minimum() < 0 and s == "-"):
+            return (QValidator.State.Intermediate, norm, pos)
+        if not (s.isdigit() or (self.minimum() < 0 and s.startswith("-") and s[1:].isdigit())):
+            return (QValidator.State.Invalid, norm, pos)
+        max_digits = max(len(str(abs(self.maximum()))), len(str(abs(self.minimum())))) + 2
+        if len(s.lstrip("-")) > max_digits:
+            return (QValidator.State.Invalid, norm, pos)
+        num = int(s)
+        if self.minimum() <= num <= self.maximum():
+            return (QValidator.State.Acceptable, norm, pos)
+        return (QValidator.State.Intermediate, norm, pos)
+
+    def fixup(self, text: str) -> str:
+        s = _strip_affixes(text, self.prefix(), self.suffix())
+        digits = "".join(ch for ch in s if ch.isdigit() or (ch == "-" and self.minimum() < 0))
+        try:
+            num = int(digits)
+        except ValueError:
+            num = self.minimum()
+        clamped = max(self.minimum(), min(self.maximum(), num))
+        return f"{self.prefix()}{clamped}{self.suffix()}"
+
+
+class NumericDoubleSpinBox(QDoubleSpinBox):
+    """QDoubleSpinBox ที่พิมพ์ทศนิยมหลายหลักและเลขไทย (๐-๙) ได้อิสระ พร้อม clamp ค่าเมื่อยืนยัน"""
+
+    def __init__(
+        self,
+        lo: float = 0.0,
+        hi: float = 100.0,
+        val: float = 0.0,
+        step: float = 0.1,
+        decimals: int = 2,
+        parent: QWidget | None = None,
+    ) -> None:
+        super().__init__(parent)
+        self.setRange(lo, hi)
+        self.setSingleStep(step)
+        self.setDecimals(decimals)
+        self.setValue(val)
+        self.setCorrectionMode(QAbstractSpinBox.CorrectionMode.CorrectToNearestValue)
+        self.setKeyboardTracking(True)
+        self.setAccelerated(True)
+
+    def validate(self, text: str, pos: int) -> tuple[QValidator.State, str, int]:
+        norm = text.translate(_THAI_DIGITS)
+        s = _strip_affixes(norm, self.prefix(), self.suffix())
+        if s in ("", ".") or (self.minimum() < 0 and s in ("-", "-.")):
+            return (QValidator.State.Intermediate, norm, pos)
+        body = s[1:] if (self.minimum() < 0 and s.startswith("-")) else s
+        if body.count(".") > 1 or not body.replace(".", "").isdigit():
+            return (QValidator.State.Invalid, norm, pos)
+        int_part = body.split(".", 1)[0]
+        max_digits = max(len(str(int(abs(self.maximum())))), len(str(int(abs(self.minimum()))))) + 2
+        if len(int_part) > max_digits:
+            return (QValidator.State.Invalid, norm, pos)
+        if body.endswith("."):
+            return (QValidator.State.Intermediate, norm, pos)
+        num = float(s)
+        if self.minimum() <= num <= self.maximum():
+            return (QValidator.State.Acceptable, norm, pos)
+        return (QValidator.State.Intermediate, norm, pos)
+
+    def fixup(self, text: str) -> str:
+        s = _strip_affixes(text, self.prefix(), self.suffix())
+        cleaned = "".join(ch for ch in s if ch.isdigit() or ch == "." or (ch == "-" and self.minimum() < 0))
+        try:
+            num = float(cleaned)
+        except ValueError:
+            num = self.minimum()
+        clamped = max(self.minimum(), min(self.maximum(), num))
+        return f"{self.prefix()}{clamped:.{self.decimals()}f}{self.suffix()}"

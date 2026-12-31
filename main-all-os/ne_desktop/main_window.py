@@ -43,7 +43,6 @@ from PySide6.QtWidgets import (
     QMenu,
     QMessageBox,
     QPushButton,
-    QSpinBox,
     QStackedWidget,
     QSystemTrayIcon,
     QTabWidget,
@@ -78,6 +77,7 @@ from ne_desktop.topology_view import TopologyTabWidget
 from ne_desktop.widgets import (
     ConsolePanelWidget,
     LineChartWidget,
+    NumericSpinBox,
     RadialGaugeWidget,
     ResultsTableWidget,
 )
@@ -631,9 +631,7 @@ class NEScanMainWindow(QMainWindow):
         self.net_target.setPlaceholderText("192.168.1.0/24")
         self.net_name = QLineEdit()
         self.net_name.setPlaceholderText("ชื่อเครือข่าย (optional)")
-        self.net_threads = QSpinBox()
-        self.net_threads.setRange(1, 500)
-        self.net_threads.setValue(100)
+        self.net_threads = NumericSpinBox(1, 500, 100)
         self.net_autosave = QCheckBox("Auto-save CSV")
         self.net_autosave.setChecked(True)
         btn = QPushButton("เริ่มสแกน")
@@ -653,6 +651,7 @@ class NEScanMainWindow(QMainWindow):
         return page
 
     def _run_net_scan(self) -> None:
+        self.net_threads.interpretText()
         self.net_msg.setText("⏳ กำลังสแกนเครือข่าย...")
         self._submit(
             run_network_scan_task,
@@ -808,8 +807,7 @@ class NEScanMainWindow(QMainWindow):
         self.lk_mask = QLineEdit()
         self.lk_mask.setPlaceholderText("Subnet Mask (optional)")
         self.lk_mask.setMaximumWidth(180)
-        self.lk_vlsm = QSpinBox()
-        self.lk_vlsm.setRange(0, 64)
+        self.lk_vlsm = NumericSpinBox(0, 64, 0)
         self.lk_vlsm.setPrefix("VLSM: ")
         btn = QPushButton("🔍 ค้นหา")
         btn.setObjectName("PrimaryBtn")
@@ -874,6 +872,7 @@ class NEScanMainWindow(QMainWindow):
         return page
 
     def _run_lookup(self) -> None:
+        self.lk_vlsm.interpretText()
         query = self.lk_query.text().strip()
         if not query:
             self.lk_msg.setText("❌ กรุณาระบุ IP, CIDR, MAC/OUI หรือชื่อ Vendor")

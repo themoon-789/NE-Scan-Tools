@@ -3,6 +3,15 @@
 All notable changes to **NE_Scan** are documented in this file.
 Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/).
 
+## [2.7.3] — 2026-12-31
+
+### Fixed
+- **Multi-Digit & Thai Numeral Input in SpinBoxes** (`main-all-os/ne_desktop/widgets.py`, `toolkit_tabs.py`, `main_window.py`):
+  - Replaced raw `QSpinBox` / `QDoubleSpinBox` with `NumericSpinBox` and `NumericDoubleSpinBox` supporting free multi-digit typing, Thai numerals (`๐-๙`), prefix/suffix handling, and automatic range clamping on confirm/submit (`interpretText()`).
+  - Raised restrictive upper limits across Diagnostics/SNMP tools (Ping `Count`: `50 → 1000`, Ping `Timeout`: `10.0s → 60.0s`, Traceroute `Probes`: `5 → 20`, Availability `Checks`: `20 → 100`, WoL `Repeat`: `10 → 20`, Proxy Ping `Count`: `20 → 100`, OID Graph `Samples`: `30 → 200`).
+- **SpinBox Stepper Arrows** (`main-all-os/ne_desktop/theme.py`):
+  - Adjusted `QSpinBox, QDoubleSpinBox` padding and height so native Fusion up/down stepper arrows render crisply in both Dark and Light 2027 themes.
+
 ## [2.7.2] — 2026-12-31
 
 ### Added
