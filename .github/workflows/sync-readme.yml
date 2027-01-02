@@ -11,6 +11,11 @@ on:
         required: false
         type: boolean
         default: false
+      force_screenshots:
+        description: "Force re-capturing Linux Desktop screenshots even if existing PNGs pass check"
+        required: false
+        type: boolean
+        default: false
 
 concurrency:
   group: sync-readme-docs
@@ -44,7 +49,36 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Verify internal version consistency
+        run: python scripts/bump_version.py --check
+
+      - name: Check or sync README metrics & SVGs
+        id: preflight
+        env:
+          DRY_RUN: ${{ inputs.dry_run == true }}
+          FORCE_SCREENSHOTS: ${{ inputs.force_screenshots == true }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            python scripts/sync_readme_assets.py --check
+            echo "need_screenshots=false" >> "$GITHUB_OUTPUT"
+          elif [ "$FORCE_SCREENSHOTS" = "true" ]; then
+            echo "need_screenshots=true" >> "$GITHUB_OUTPUT"
+          elif python scripts/sync_readme_assets.py --check; then
+            echo "README.md, metric SVGs, and screenshots are already up to date — skipping regeneration."
+            echo "need_screenshots=false" >> "$GITHUB_OUTPUT"
+          else
+            python scripts/sync_readme_assets.py --skip-screenshots
+            if python scripts/sync_readme_assets.py --check; then
+              echo "Synced README.md / metric SVGs; existing screenshots already pass verification."
+              echo "need_screenshots=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "Screenshots missing or invalid — will install Qt/PySide6 and regenerate."
+              echo "need_screenshots=true" >> "$GITHUB_OUTPUT"
+            fi
+          fi
+
       - name: Install Linux Qt runtime, Thai & emoji fonts
+        if: steps.preflight.outputs.need_screenshots == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y \
@@ -56,21 +90,14 @@ jobs:
           sudo fc-cache -f
 
       - name: Install PySide6 & certifi
+        if: steps.preflight.outputs.need_screenshots == 'true'
         run: python -m pip install --upgrade pip "PySide6>=6.7" "certifi>=2024.8.30"
 
-      - name: Verify internal version consistency
-        run: python scripts/bump_version.py --check
-
-      - name: Sync or check README metrics, SVGs & Desktop screenshots
-        env:
-          DRY_RUN: ${{ inputs.dry_run == true }}
+      - name: Capture Desktop screenshots and re-verify
+        if: steps.preflight.outputs.need_screenshots == 'true'
         run: |
-          if [ "$DRY_RUN" = "true" ]; then
-            python scripts/sync_readme_assets.py --check
-          else
-            python scripts/sync_readme_assets.py
-            python scripts/sync_readme_assets.py --check
-          fi
+          python scripts/sync_readme_assets.py
+          python scripts/sync_readme_assets.py --check
 
       - name: Open or update PR with updated README.md and docs/pictures/
         if: inputs.dry_run != true
@@ -92,12 +119,27 @@ jobs:
           git push --force-with-lease origin "HEAD:refs/heads/${BRANCH}"
           PR_URL="$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$BRANCH" --base main --state open --json url --jq '.[0].url // ""')"
           if [ -z "$PR_URL" ]; then
-            PR_URL="$(gh pr create \
+            set +e
+            PR_OUT="$(gh pr create \
               --repo "$GITHUB_REPOSITORY" \
               --base main \
               --head "$BRANCH" \
               --title "docs(readme): sync live metrics and screenshots for v${VER}" \
-              --body "Automated post-release sync of live codebase metrics, metric SVGs, and Desktop App screenshots for \`v${VER}\`.")"
+              --body "Automated post-release sync of live codebase metrics, metric SVGs, and Desktop App screenshots for \`v${VER}\`." 2>&1)"
+            PR_RC=$?
+            set -e
+            if [ "$PR_RC" -eq 0 ]; then
+              PR_URL="$PR_OUT"
+              echo "Opened PR: $PR_URL"
+              gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --auto --squash || true
+            elif printf '%s\n' "$PR_OUT" | grep -qi "not permitted to create or approve pull requests"; then
+              echo "::warning::Branch '${BRANCH}' was pushed with updated README assets, but GitHub Actions is not permitted to create pull requests. Open it manually at https://github.com/${GITHUB_REPOSITORY}/pull/new/${BRANCH} or enable 'Allow GitHub Actions to create and approve pull requests' in Settings -> Actions -> General."
+              exit 0
+            else
+              printf '%s\n' "$PR_OUT" >&2
+              exit "$PR_RC"
+            fi
+          else
+            echo "Updated existing PR: $PR_URL"
+            gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --auto --squash || true
           fi
-          echo "Opened/updated PR: $PR_URL"
-          gh pr merge "$PR_URL" --repo "$GITHUB_REPOSITORY" --auto --squash || true
